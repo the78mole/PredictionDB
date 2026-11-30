@@ -1,0 +1,830 @@
+"""Erneuerbaren-Zubau für eine Vollversorgung mit einer Woche Batteriespeicher.
+
+Einmalige Auswertung vom 30.11.2026, Auftrag und Parameter in ``job.yaml`` (docs/ARCHITEKTUR.md
+7.9), Laufprotokoll in ``tabellen/lauf.json``.
+
+Gesucht ist der kleinste Faktor f, mit dem die stündliche Wind- und PV-Erzeugung 2025 skaliert
+werden muss, damit zusammen mit den übrigen Erneuerbaren (Biomasse, Wasser, Geothermie, Ist-Profil)
+und einem Batteriespeicher von 168 h mittlerer Last in keiner Stunde des Jahres Last ungedeckt
+bleibt. Der Ladestand am Jahresende muss den am Jahresanfang erreichen (zyklisch).
+
+- Teil 1: Deutschland allein, ohne Austausch. Bei unbegrenzter Speicherleistung und einem
+  einzigen Speicher ist "laden, was übrig ist, entladen, was fehlt" optimal; f folgt per
+  Bisektion.
+- Teil 2: Deutschland und zehn Nachbarländer mit demselben Faktor. Kupferplatte (ein Knoten)
+  wie Teil 1, Netz mit Kuppelleistungen und flexibles Speicherwasser als lineares Programm.
+
+Aufruf aus dem Repository-Wurzelverzeichnis::
+
+    uv run --no-project python -I docs/analysen/ee-vollversorgung-speicher/abruf.py --cache /tmp/eev
+    uv run --no-project --with pandas --with numpy --with scipy --with highspy --with matplotlib --with pyyaml \\
+        python docs/analysen/ee-vollversorgung-speicher/auswertung.py --cache /tmp/eev
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+
+matplotlib.use("Agg")
+import highspy  # type: ignore[import-not-found,import-untyped,unused-ignore]
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import yaml
+from scipy import sparse
+
+HIER = Path(__file__).resolve().parent
+TZ = "Europe/Berlin"
+JOB_PFAD = HIER / "job.yaml"
+JOB: dict[str, Any] = yaml.safe_load(JOB_PFAD.read_text())
+_M = JOB["method"]
+_I = JOB["inputs"]["energy_charts"]
+LAENDER: list[str] = list(_I["laender"])
+JAHR = int(_I["jahr"])
+WETTERJAHRE: list[int] = [int(j) for j in _I["wetterjahre_de"]]
+VARIABEL: list[str] = list(_M["variabel"])
+FEST: list[str] = list(_M["fest_erneuerbar"])
+DAUER_H = float(_M["speicher"]["dauer_h"])
+ETA = float(_M["speicher"]["wirkungsgrad"])
+ETAS = [float(x) for x in _M["sensitivitaet"]["wirkungsgrad"]]
+DAUERN: list[float] = [
+    math.inf if x == "unbegrenzt" else float(x) for x in _M["sensitivitaet"]["dauer_h"]
+]
+WIND_FAKTOREN = [float(x) for x in _M["sensitivitaet"]["mix"]["wind_faktor"]]
+NAME = {
+    "de": "Deutschland", "at": "Österreich", "be": "Belgien", "ch": "Schweiz",
+    "cz": "Tschechien", "dk": "Dänemark", "fr": "Frankreich", "nl": "Niederlande",
+    "no": "Norwegen", "pl": "Polen", "se": "Schweden",
+}  # fmt: skip
+#: Länderbezeichnungen in /cbet
+CBET = {
+    "Austria": "at", "Belgium": "be", "Switzerland": "ch", "Czech Republic": "cz",
+    "Denmark": "dk", "France": "fr", "Germany": "de", "Netherlands": "nl", "Norway": "no",
+    "Poland": "pl", "Sweden": "se",
+}  # fmt: skip
+FARBE = {
+    "de": "#1f5fa8",
+    "region": "#c2502d",
+    "grau": "#888888",
+    "pv": "#e0a800",
+    "wind": "#3a8f5c",
+}
+BLAU = FARBE["de"]
+#: Teil 2 als LP: (Name, mit Kuppelleistung, Speicherwasser flexibel, Kernkraft Nachbarn, je Land)
+TEIL2_LP = [
+    ("gemeinsam_kupferplatte_wasser_flexibel", False, True, False, False),
+    ("gemeinsam_kuppelleistung_wasser_flexibel", True, True, False, False),
+    ("je_land_kupferplatte_wasser_flexibel", False, True, False, True),
+    ("je_land_kuppelleistung", True, False, False, True),
+    ("je_land_kuppelleistung_wasser_flexibel", True, True, False, True),
+    ("je_land_kuppelleistung_wasser_flexibel_kernkraft", True, True, True, True),
+]
+HAUPT = "je_land_kuppelleistung_wasser_flexibel"
+ROT = FARBE["region"]
+
+FEHLEND: dict[str, int] = {}
+
+
+# --------------------------------------------------------------------------- Daten
+
+
+def lade_public_power(cache: Path, land: str, jahr: int) -> pd.DataFrame:
+    """Stundenmittel in GW, Ortsjahr ``jahr``; Lücken linear in der Zeit gefüllt (gezählt)."""
+    d = json.loads((cache / "ec" / f"public_power_{land}_{jahr}.json").read_text())
+    idx = pd.to_datetime(np.asarray(d["unix_seconds"], dtype="int64"), unit="s", utc=True)
+    df = pd.DataFrame(
+        {p["name"]: np.asarray([np.nan if v is None else v for v in p["data"]], dtype=float)
+         for p in d["production_types"]},
+        index=idx,
+    )  # fmt: skip
+    df = df[~df.index.duplicated()].sort_index() / 1000.0  # MW -> GW
+    start = pd.Timestamp(f"{jahr}-01-01", tz=TZ).tz_convert("UTC")
+    ende = pd.Timestamp(f"{jahr + 1}-01-01", tz=TZ).tz_convert("UTC")
+    std = df.resample("1h").mean()
+    voll = pd.date_range(start, ende, freq="1h", inclusive="left")
+    std = std.reindex(voll)
+    for spalte in ["Load", *VARIABEL, *FEST, "Nuclear"]:
+        if spalte in std:
+            n = int(std[spalte].isna().sum())
+            if n:
+                FEHLEND[f"{land}_{jahr}_{spalte}"] = n
+            std[spalte] = std[spalte].interpolate(limit_direction="both")
+    return std
+
+
+def spalte(df: pd.DataFrame, namen: list[str]) -> np.ndarray:
+    werte = np.zeros(len(df))
+    for n in namen:
+        if n in df:
+            werte += df[n].fillna(0.0).clip(lower=0.0).to_numpy()
+    return werte
+
+
+def kapazitaet(cache: Path, land: str, jahr: int) -> dict[str, float]:
+    """Mittlere installierte Leistung im Jahr (Mittel aus Ende Vorjahr und Ende Jahr), GW."""
+    d = json.loads((cache / "ec" / f"installed_power_{land}.json").read_text())
+    zeiten = [str(t) for t in d["time"]]
+    aus: dict[str, float] = {}
+    for p in d["production_types"]:
+        name = "Solar" if p["name"] in ("Solar AC", "Solar") else p["name"]
+        if name not in VARIABEL or name in aus:
+            continue
+        werte = []
+        for j in (jahr - 1, jahr):
+            if str(j) in zeiten:
+                v = p["data"][zeiten.index(str(j))]
+                if v is not None:
+                    werte.append(float(v))
+        aus[name] = float(np.mean(werte)) if werte else 0.0
+    return aus
+
+
+def grenzen(cache: Path) -> pd.DataFrame:
+    """Höchster stündlicher kommerzieller Austausch 2025 je Grenze und Richtung (GW)."""
+    zeilen: dict[tuple[str, str], float] = {}
+    for land in LAENDER:
+        d = json.loads((cache / "ec" / f"cbet_{land}_{JAHR}.json").read_text())
+        idx = pd.to_datetime(np.asarray(d["unix_seconds"], dtype="int64"), unit="s", utc=True)
+        for c in d["countries"]:
+            nach = CBET.get(c["name"])
+            if nach is None:
+                continue
+            s = pd.Series([np.nan if v is None else v for v in c["data"]], index=idx, dtype=float)
+            s = s.resample("1h").mean()
+            # positiv = Import nach ``land``
+            imp, exp = float(s.max()), float(-s.min())
+            for (a, b), wert in (((nach, land), imp), ((land, nach), exp)):
+                zeilen[(a, b)] = max(zeilen.get((a, b), 0.0), max(wert, 0.0))
+    df = pd.DataFrame(
+        [{"von": a, "nach": b, "kapazitaet_gw": round(v, 3)} for (a, b), v in zeilen.items()]
+    )
+    return df.sort_values(["von", "nach"]).reset_index(drop=True)
+
+
+class Land:
+    def __init__(self, cache: Path, land: str, jahr: int) -> None:
+        self.land = land
+        df = lade_public_power(cache, land, jahr)
+        self.index = df.index
+        self.last = df["Load"].clip(lower=0.0).to_numpy()
+        self.solar = spalte(df, ["Solar"])
+        self.wind = spalte(df, ["Wind onshore", "Wind offshore"])
+        self.wind_on = spalte(df, ["Wind onshore"])
+        self.wind_off = spalte(df, ["Wind offshore"])
+        self.speicherwasser = spalte(df, ["Hydro water reservoir"])
+        self.fest_ohne_sw = spalte(df, [n for n in FEST if n != "Hydro water reservoir"])
+        self.kern = spalte(df, ["Nuclear"])
+        self.kap = kapazitaet(cache, land, jahr)
+
+    @property
+    def fest(self) -> np.ndarray:
+        return np.asarray(self.fest_ohne_sw + self.speicherwasser, dtype=float)
+
+    @property
+    def variabel(self) -> np.ndarray:
+        return np.asarray(self.solar + self.wind, dtype=float)
+
+
+# --------------------------------------------------------------------------- Teil 1
+
+
+def _durchlauf(u: list[float], s0: float, e: float, w: float) -> tuple[float, float]:
+    """Ein Jahr Greedy-Speicher ab Ladestand ``s0``: (ungedeckte Energie, Ladestand am Ende)."""
+    soc = s0
+    defizit = 0.0
+    for x in u:
+        if x > 0:
+            soc = min(e, soc + x * w)
+        else:
+            bedarf = -x / w
+            if soc >= bedarf:
+                soc -= bedarf
+            else:
+                defizit += bedarf - soc
+                soc = 0.0
+    return defizit, soc
+
+
+def simuliere(ueberschuss: np.ndarray, e: float, eta: float, spur: bool = False) -> dict[str, Any]:
+    """Greedy-Speicher, zyklisch. ``ueberschuss`` = Erzeugung - Last (GW, stündlich).
+
+    Der Ladestand am Jahresende g(s0) steigt mit dem Startwert s0 mit Steigung 0 oder 1, also
+    fällt g(s0) - s0. Ein zyklischer Betrieb ohne Defizit gibt es genau dann, wenn beim
+    kleinsten Startwert ohne Defizit (s_min) das Jahr mindestens mit s_min endet.
+    """
+    w = math.sqrt(eta)
+    u = ueberschuss.tolist()
+    if math.isinf(e):
+        laden = sum(x for x in u if x > 0) * w
+        entladen = -sum(x for x in u if x < 0) / w
+        return {"defizit": max(entladen - laden, 0.0)}
+    defizit, ende = _durchlauf(u, e, e, w)
+    start = e
+    if defizit <= 1e-6 and ende < e - 1e-6:
+        lo, hi = 0.0, e
+        while hi - lo > 1e-5 * e:
+            mid = 0.5 * (lo + hi)
+            if _durchlauf(u, mid, e, w)[0] <= 1e-6:
+                hi = mid
+            else:
+                lo = mid
+        start = hi
+        _, ende = _durchlauf(u, start, e, w)
+        # Jahresende unter dem Start: zyklisch nicht haltbar, Fehlbetrag als Defizit zählen
+        defizit = max(start - ende - 2e-5 * e, 0.0)
+    aus: dict[str, Any] = {"defizit": defizit, "soc_start": start}
+    if spur:
+        soc = start
+        socs, lade, entl, abr = [], [], [], []
+        for x in u:
+            if x > 0:
+                neu = min(e, soc + x * w)
+                lade.append((neu - soc) / w)
+                abr.append(x - (neu - soc) / w)
+                entl.append(0.0)
+            else:
+                bedarf = -x / w
+                neu = max(soc - bedarf, 0.0)
+                entl.append((soc - neu) * w)
+                lade.append(0.0)
+                abr.append(0.0)
+            soc = neu
+            socs.append(soc)
+        aus |= {
+            "soc": np.asarray(socs),
+            "laden": np.asarray(lade),
+            "entladen": np.asarray(entl),
+            "abregelung": np.asarray(abr),
+        }
+    return aus
+
+
+def kleinster_faktor(
+    var: np.ndarray, fest: np.ndarray, last: np.ndarray, e: float, eta: float,
+    hoch: float = 200.0,
+) -> float:  # fmt: skip
+    """Kleinstes f mit Defizit 0 (Bisektion auf 0,1 % genau)."""
+
+    def ok(f: float) -> bool:
+        return bool(simuliere(f * var + fest - last, e, eta)["defizit"] < 1e-6)
+
+    if not ok(hoch):
+        return math.inf
+    lo, hi = 0.0, hoch
+    while hi - lo > 1e-3 * hi:
+        mid = 0.5 * (lo + hi)
+        lo, hi = (lo, mid) if ok(mid) else (mid, hi)
+    return hi
+
+
+def kennzahlen(
+    var: np.ndarray, fest: np.ndarray, last: np.ndarray, e: float, eta: float, f: float,
+    kap: float,
+) -> dict[str, Any]:  # fmt: skip
+    s = simuliere(f * var + fest - last, e, eta, spur=True)
+    erz_var = float((f * var).sum())
+    return {
+        "faktor": round(f, 3),
+        "wind_pv_gw_installiert": round(f * kap, 1),
+        "wind_pv_twh": round(erz_var / 1000, 1),
+        "last_twh": round(float(last.sum()) / 1000, 1),
+        "speicher_twh": round(e / 1000, 2),
+        "abregelung_twh": round(float(s["abregelung"].sum()) / 1000, 1),
+        "abregelung_anteil_wind_pv": round(float(s["abregelung"].sum()) / erz_var, 3),
+        "verluste_twh": round(float(s["laden"].sum() - s["entladen"].sum()) / 1000, 1),
+        "lade_gw_max": round(float(s["laden"].max()), 1),
+        "entlade_gw_max": round(float(s["entladen"].max()), 1),
+        "vollzyklen": round(float(s["entladen"].sum()) / e, 1),
+        "ladestand_min_anteil": round(float(s["soc"].min()) / e, 3),
+    }
+
+
+# --------------------------------------------------------------------------- Teil 2 (LP)
+
+
+def lp_netz(
+    laender: list[Land], kanten: pd.DataFrame | None, eta: float, dauer_h: float,
+    wasser_flexibel: bool, kern: bool, je_land: bool = False,
+) -> dict[str, Any]:  # fmt: skip
+    """Lineares Programm über ein Jahr, stündlich, zyklischer Speicher.
+
+    ``kanten`` None = ein Knoten (Kupferplatte), sonst ein Knoten je Land mit Grenzleistungen.
+    ``je_land`` False: ein gemeinsamer Faktor f für Wind + PV aller Länder, Ziel min f.
+    ``je_land`` True: ein Faktor je Land (mindestens 1), jedes Land erzeugt im Jahr mindestens
+    seinen eigenen Verbrauch (bilanzielle Selbstversorgung), Ziel min Wind- + PV-Energie gesamt.
+    """
+    T = len(laender[0].last)
+    nf = len(laender) if je_land else 1
+    fi = {x.land: (i if je_land else 0) for i, x in enumerate(laender)}
+
+    def kn(x: Land) -> dict[str, Any]:
+        return {"vars": [(fi[x.land], x.variabel)], "fest_ohne_sw": x.fest_ohne_sw,
+                "sw": x.speicherwasser, "kern": x.kern if x.land != "de" else 0 * x.kern,
+                "last": x.last, "name": x.land}  # fmt: skip
+
+    if kanten is None:
+        einzeln = [kn(x) for x in laender]
+        knoten = [{
+            "name": "region",
+            "vars": [v for k in einzeln for v in k["vars"]],
+            "fest_ohne_sw": sum(k["fest_ohne_sw"] for k in einzeln),
+            "sw": sum(k["sw"] for k in einzeln),
+            "kern": sum(k["kern"] for k in einzeln),
+            "last": sum(k["last"] for k in einzeln),
+        }]  # fmt: skip
+    else:
+        knoten = [kn(x) for x in laender]
+    w = math.sqrt(eta)
+    monat = laender[0].index.tz_convert(TZ).month.to_numpy()
+    # Variablen: f (nf) | je Knoten ch, dis, soc, [h] | je gerichteter Kante x
+    off: dict[tuple[str, int], int] = {}
+    n = nf
+    for k, kd in enumerate(knoten):
+        for art in ("ch", "dis", "soc"):
+            off[(art, k)] = n
+            n += T
+        if wasser_flexibel and float(np.max(kd["sw"])) > 0.01:
+            off[("h", k)] = n
+            n += T
+    kl: list[tuple[int, int, float]] = []
+    if kanten is not None:
+        pos = {kd["name"]: i for i, kd in enumerate(knoten)}
+        for j, r in enumerate(kanten.itertuples()):
+            off[("x", j)] = n
+            n += T
+            kl.append((pos[str(r.von)], pos[str(r.nach)], float(r.kapazitaet_gw)))
+    lb = np.zeros(n)
+    ub = np.full(n, np.inf)
+    if je_land:
+        lb[:nf] = 1.0
+    rows: list[np.ndarray] = []
+    cols: list[np.ndarray] = []
+    vals: list[np.ndarray] = []
+    rlo: list[np.ndarray] = []
+    rhi: list[np.ndarray] = []
+    r = 0
+    t = np.arange(T)
+    for k, kd in enumerate(knoten):
+        e = dauer_h * float(np.mean(kd["last"]))
+        fest = kd["fest_ohne_sw"] + (kd["kern"] if kern else 0)
+        if ("h", k) not in off:
+            fest = fest + kd["sw"]
+        # Bilanz: sum f_i var_i + h + dis - ch + zufluss - abfluss >= last - fest
+        z = r + t
+        for i, prof in kd["vars"]:
+            rows.append(z)
+            cols.append(np.full(T, i))
+            vals.append(np.asarray(prof, dtype=float))
+        rows += [z, z]
+        cols += [off[("dis", k)] + t, off[("ch", k)] + t]
+        vals += [np.ones(T), -np.ones(T)]
+        if ("h", k) in off:
+            rows.append(z)
+            cols.append(off[("h", k)] + t)
+            vals.append(np.ones(T))
+        for j, (a, b, _) in enumerate(kl):
+            if b == k:
+                rows.append(z)
+                cols.append(off[("x", j)] + t)
+                vals.append(np.ones(T))
+            if a == k:
+                rows.append(z)
+                cols.append(off[("x", j)] + t)
+                vals.append(-np.ones(T))
+        rlo.append(kd["last"] - fest)
+        rhi.append(np.full(T, np.inf))
+        r += T
+        # Speicher: soc_t - soc_{t-1} - w ch_t + dis_t / w = 0, zyklisch
+        z = r + t
+        rows += [z, z, z, z]
+        cols += [off[("soc", k)] + t, off[("soc", k)] + (t - 1) % T,
+                 off[("ch", k)] + t, off[("dis", k)] + t]  # fmt: skip
+        vals += [np.ones(T), -np.ones(T), np.full(T, -w), np.full(T, 1 / w)]
+        rlo.append(np.zeros(T))
+        rhi.append(np.zeros(T))
+        r += T
+        ub[off[("soc", k)] : off[("soc", k)] + T] = e
+        if ("h", k) in off:
+            ub[off[("h", k)] : off[("h", k)] + T] = float(np.max(kd["sw"]))
+            for m in range(1, 13):
+                maske = monat == m
+                rows.append(np.full(int(maske.sum()), r))
+                cols.append(off[("h", k)] + t[maske])
+                vals.append(np.ones(int(maske.sum())))
+                rlo.append(np.array([-np.inf]))
+                rhi.append(np.array([float(kd["sw"][maske].sum())]))
+                r += 1
+    if je_land:  # bilanzielle Selbstversorgung je Land
+        for x in laender:
+            fest_j = float((x.fest + (x.kern if kern and x.land != "de" else 0)).sum())
+            rows.append(np.array([r]))
+            cols.append(np.array([fi[x.land]]))
+            vals.append(np.array([float(x.variabel.sum())]))
+            rlo.append(np.array([float(x.last.sum()) - fest_j]))
+            rhi.append(np.array([np.inf]))
+            r += 1
+    for j, (_, _, cap) in enumerate(kl):
+        ub[off[("x", j)] : off[("x", j)] + T] = cap
+    a = sparse.csc_matrix(
+        (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(r, n)
+    )
+    c = np.zeros(n)
+    if je_land:
+        c[:nf] = [float(x.variabel.sum()) / 1000 for x in laender]  # TWh
+    else:
+        c[0] = 1.0
+    t0 = time.time()
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    h.setOptionValue("solver", "ipm")
+    h.setOptionValue("run_crossover", "off")
+    lp = highspy.HighsLp()
+    lp.num_col_ = n
+    lp.num_row_ = r
+    lp.col_cost_ = c
+    lp.col_lower_ = lb
+    lp.col_upper_ = ub
+    lp.row_lower_ = np.concatenate(rlo)
+    lp.row_upper_ = np.concatenate(rhi)
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_ = a.indptr
+    lp.a_matrix_.index_ = a.indices
+    lp.a_matrix_.value_ = a.data
+    lp.a_matrix_.num_col_ = n
+    lp.a_matrix_.num_row_ = r
+    h.passModel(lp)
+    h.run()
+    status = h.modelStatusToString(h.getModelStatus())
+    if status != "Optimal":
+        return {"faktor": math.inf, "status": status, "sekunden": round(time.time() - t0, 1)}
+    xv = np.asarray(h.getSolution().col_value)
+    aus: dict[str, Any] = {
+        "faktor": float(xv[0]),
+        "faktoren": {x.land: float(xv[fi[x.land]]) for x in laender},
+        "status": status,
+        "sekunden": round(time.time() - t0, 1),
+        "variablen": n,
+        "nebenbedingungen": r,
+    }
+    lade = sum(xv[off[("ch", k)] : off[("ch", k)] + T] for k in range(len(knoten)))
+    entl = sum(xv[off[("dis", k)] : off[("dis", k)] + T] for k in range(len(knoten)))
+    aus["lade_gw_max"] = float(np.max(lade))
+    aus["entlade_gw_max"] = float(np.max(entl))
+    aus["laden_twh"] = float(np.sum(lade)) / 1000
+    aus["entladen_twh"] = float(np.sum(entl)) / 1000
+    aus["wind_pv_twh"] = (
+        sum(aus["faktoren"][x.land] * float(x.variabel.sum()) for x in laender) / 1000
+    )
+    if kl:
+        aus["fluss"] = {j: xv[off[("x", j)] : off[("x", j)] + T] for j in range(len(kl))}
+    aus["soc"] = sum(xv[off[("soc", k)] : off[("soc", k)] + T] for k in range(len(knoten)))
+    return aus
+
+
+# --------------------------------------------------------------------------- Ablauf
+
+
+def sha256(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cache", type=Path, required=True)
+    args = ap.parse_args()
+    gestartet = datetime.now(UTC)
+    tab = HIER / "tabellen"
+    gra = HIER / "grafiken"
+    tab.mkdir(exist_ok=True)
+    gra.mkdir(exist_ok=True)
+
+    laender = [Land(args.cache, land, JAHR) for land in LAENDER]
+    de = laender[0]
+    T = len(de.last)
+
+    # ---- Länderübersicht
+    zeilen = []
+    for x in laender:
+        kap_wind = x.kap.get("Wind onshore", 0) + x.kap.get("Wind offshore", 0)
+        zeilen.append({
+            "land": x.land, "name": NAME[x.land],
+            "last_twh": round(x.last.sum() / 1000, 1),
+            "last_mittel_gw": round(x.last.mean(), 1),
+            "pv_twh": round(x.solar.sum() / 1000, 1),
+            "wind_twh": round(x.wind.sum() / 1000, 1),
+            "wasser_bio_twh": round(x.fest.sum() / 1000, 1),
+            "davon_speicherwasser_twh": round(x.speicherwasser.sum() / 1000, 1),
+            "kernkraft_twh": round(x.kern.sum() / 1000, 1),
+            "pv_gw": round(x.kap.get("Solar", 0), 1),
+            "wind_gw": round(kap_wind, 1),
+            "ee_anteil_last": round((x.variabel + x.fest).sum() / x.last.sum(), 3),
+        })  # fmt: skip
+    df_l = pd.DataFrame(zeilen)
+    summe = df_l.select_dtypes("number").sum()
+    summe["ee_anteil_last"] = round(
+        float((df_l.pv_twh + df_l.wind_twh + df_l.wasser_bio_twh).sum() / df_l.last_twh.sum()), 3
+    )
+    df_l = pd.concat(
+        [df_l, pd.DataFrame([{"land": "summe", "name": "Gebiet gesamt", **summe.round(1)}])]
+    )
+    df_l.to_csv(tab / "laender_2025.csv", index=False)
+    print(df_l.to_string())
+
+    kap_de = de.kap["Solar"] + de.kap["Wind onshore"] + de.kap["Wind offshore"]
+    e_de = DAUER_H * de.last.mean()
+
+    # ---- Teil 1: Varianten
+    t1 = []
+    for eta in ETAS:
+        f = kleinster_faktor(de.variabel, de.fest, de.last, e_de, eta)
+        t1.append({"variante": f"basis_eta_{eta:.2f}", "wirkungsgrad": eta,
+                   **kennzahlen(de.variabel, de.fest, de.last, e_de, eta, f, kap_de)})  # fmt: skip
+    # nur Wind bzw. nur PV skaliert
+    for name, var, fest_extra, kap in (
+        ("nur_wind", de.wind, de.solar, de.kap["Wind onshore"] + de.kap["Wind offshore"]),
+        ("nur_pv", de.solar, de.wind, de.kap["Solar"]),
+    ):
+        f = kleinster_faktor(var, de.fest + fest_extra, de.last, e_de, ETA, hoch=2000.0)
+        zeile: dict[str, Any] = {"variante": name, "wirkungsgrad": ETA}
+        if math.isfinite(f):
+            zeile |= kennzahlen(var, de.fest + fest_extra, de.last, e_de, ETA, f, kap)
+        else:
+            zeile["faktor"] = "inf"
+        t1.append(zeile)
+    df_t1 = pd.DataFrame(t1)
+    df_t1.to_csv(tab / "teil1_varianten.csv", index=False)
+    print(df_t1.to_string())
+    f_basis = float(df_t1.loc[df_t1.variante == f"basis_eta_{ETA:.2f}", "faktor"].iloc[0])
+
+    # ---- Speicherdauer (DE und Kupferplatte)
+    reg_var: np.ndarray = np.sum([x.variabel for x in laender], axis=0)
+    reg_fest: np.ndarray = np.sum([x.fest for x in laender], axis=0)
+    reg_last: np.ndarray = np.sum([x.last for x in laender], axis=0)
+    reg_kern: np.ndarray = np.sum([x.kern for x in laender if x.land != "de"], axis=0)
+    sd = []
+    for eta in ETAS:
+        for dauer in DAUERN:
+            f_de = kleinster_faktor(de.variabel, de.fest, de.last, dauer * de.last.mean(), eta)
+            f_re = kleinster_faktor(reg_var, reg_fest, reg_last, dauer * reg_last.mean(), eta)
+            sd.append({
+                "wirkungsgrad": eta,
+                "dauer_h": "unbegrenzt" if math.isinf(dauer) else int(dauer),
+                "faktor_de": round(f_de, 3),
+                "faktor_kupferplatte": round(f_re, 3),
+            })  # fmt: skip
+    df_sd = pd.DataFrame(sd)
+    df_sd.to_csv(tab / "teil1_speicherdauer.csv", index=False)
+    print(df_sd.to_string())
+
+    # ---- Mix: Windfaktor fest, kleinster PV-Faktor
+    mix = []
+    for fw in WIND_FAKTOREN:
+        fp = kleinster_faktor(de.solar, de.fest + fw * de.wind, de.last, e_de, ETA, hoch=500.0)
+        gw = (
+            fw * (de.kap["Wind onshore"] + de.kap["Wind offshore"]) + fp * de.kap["Solar"]
+            if math.isfinite(fp) else math.inf
+        )  # fmt: skip
+        mix.append({
+            "wind_faktor": fw, "pv_faktor": round(fp, 2) if math.isfinite(fp) else "inf",
+            "wind_gw": round(fw * (de.kap["Wind onshore"] + de.kap["Wind offshore"]), 1),
+            "pv_gw": round(fp * de.kap["Solar"], 1) if math.isfinite(fp) else "inf",
+            "summe_gw": round(gw, 1) if math.isfinite(gw) else "inf",
+            "wind_pv_twh": round((fw * de.wind.sum() + fp * de.solar.sum()) / 1000, 1)
+            if math.isfinite(fp) else "inf",
+        })  # fmt: skip
+    df_mix = pd.DataFrame(mix)
+    df_mix.to_csv(tab / "teil1_mix.csv", index=False)
+    print(df_mix.to_string())
+
+    # ---- Wetterjahre mit dem Anlagenpark und der Last 2025
+    wj = []
+    for jahr in WETTERJAHRE:
+        x = de if jahr == JAHR else Land(args.cache, "de", jahr)
+        sk = {k: de.kap[k] / x.kap[k] for k in ("Solar", "Wind onshore", "Wind offshore")}
+        var = (
+            sk["Solar"] * x.solar
+            + sk["Wind onshore"] * x.wind_on
+            + sk["Wind offshore"] * x.wind_off
+        )
+        last = x.last * de.last.sum() / x.last.sum()
+        fest = x.fest * de.fest.sum() / x.fest.sum()
+        f = kleinster_faktor(var, fest, last, e_de, ETA)
+        wj.append({
+            "wetterjahr": jahr, "faktor": round(f, 3),
+            "wind_pv_twh_bei_f1": round(var.sum() / 1000, 1),
+            "stunden": len(last),
+        })  # fmt: skip
+    df_wj = pd.DataFrame(wj)
+    df_wj.to_csv(tab / "teil1_wetterjahre.csv", index=False)
+    print(df_wj.to_string())
+
+    # ---- Teil 2
+    kanten = grenzen(args.cache)
+    kap_reg = sum(
+        x.kap.get("Solar", 0) + x.kap.get("Wind onshore", 0) + x.kap.get("Wind offshore", 0)
+        for x in laender
+    )
+    t2: list[dict[str, Any]] = []
+    e_reg = DAUER_H * reg_last.mean()
+    for kern, kname in ((False, ""), (True, "_kernkraft")):
+        fest = reg_fest + reg_kern if kern else reg_fest
+        f = kleinster_faktor(reg_var, fest, reg_last, e_reg, ETA)
+        k = kennzahlen(reg_var, fest, reg_last, e_reg, ETA, f, kap_reg)
+        t2.append({"variante": f"gemeinsam_kupferplatte{kname}", "verfahren": "greedy", **k,
+                   "faktor_de": round(f, 3), "de_wind_pv_gw": round(f * kap_de, 1)})  # fmt: skip
+    ergebnisse_lp: dict[str, dict[str, Any]] = {}
+    for name, kn, flex, kern, je in TEIL2_LP:
+        r = lp_netz(laender, kanten if kn else None, ETA, DAUER_H, flex, kern, je)
+        ergebnisse_lp[name] = r
+        print(name, {k: v for k, v in r.items() if k not in ("fluss", "soc")}, flush=True)
+        f_de = r.get("faktoren", {}).get("de", math.inf)
+        kap_f = sum(
+            r["faktoren"][x.land] * (x.kap.get("Solar", 0) + x.kap.get("Wind onshore", 0)
+                                     + x.kap.get("Wind offshore", 0))
+            for x in laender
+        ) if "faktoren" in r else math.inf  # fmt: skip
+        t2.append({
+            "variante": name, "verfahren": "lp",
+            "faktor": round(r["faktor"], 3) if not je else "je_land",
+            "wind_pv_gw_installiert": round(kap_f, 1),
+            "wind_pv_twh": round(r.get("wind_pv_twh", math.nan), 1),
+            "last_twh": round(reg_last.sum() / 1000, 1), "speicher_twh": round(e_reg / 1000, 2),
+            "lade_gw_max": round(r.get("lade_gw_max", math.nan), 1),
+            "entlade_gw_max": round(r.get("entlade_gw_max", math.nan), 1),
+            "vollzyklen": round(r.get("entladen_twh", math.nan) * 1000 / e_reg, 1),
+            "faktor_de": round(f_de, 3), "de_wind_pv_gw": round(f_de * kap_de, 1),
+            "sekunden": r.get("sekunden"),
+        })  # fmt: skip
+    # Kontrolle: LP für DE allein muss den Greedy-Wert treffen
+    r_de = lp_netz([de], None, ETA, DAUER_H, False, False)
+    f_kontrolle = round(r_de["faktor"], 3)
+    t2.append({"variante": "kontrolle_de_allein_lp", "verfahren": "lp",
+               "faktor": f_kontrolle, "faktor_de": f_kontrolle})  # fmt: skip
+    df_t2 = pd.DataFrame(t2)
+    df_t2.to_csv(tab / "teil2_varianten.csv", index=False)
+    print(df_t2.to_string())
+
+    # Faktoren je Land in den Varianten mit eigenem Faktor
+    fj = pd.DataFrame(
+        {name: {x: round(v, 3) for x, v in r["faktoren"].items()}
+         for name, r in ergebnisse_lp.items() if name.startswith("je_land") and "faktoren" in r}
+    )  # fmt: skip
+    fj.index.name = "land"
+    fj["bilanz_untergrenze"] = [
+        round(max(1.0, (x.last.sum() - x.fest.sum()) / x.variabel.sum()), 3) for x in laender
+    ]
+    fj.to_csv(tab / "teil2_faktoren_je_land.csv")
+    print(fj.to_string())
+
+    # Grenzen: Auslastung in der Hauptvariante
+    fl = ergebnisse_lp[HAUPT].get("fluss", {})
+    gz = kanten.copy()
+    gz["mittel_gw"] = [round(float(np.mean(fl[j])), 2) if j in fl else None for j in range(len(gz))]
+    gz["stunden_am_limit"] = [
+        int(np.sum(fl[j] >= gz.kapazitaet_gw[j] * 0.999 - 1e-3)) if j in fl else None
+        for j in range(len(gz))
+    ]
+    gz["energie_twh"] = [
+        round(float(np.sum(fl[j])) / 1000, 1) if j in fl else None for j in range(len(gz))
+    ]
+    gz.to_csv(tab / "teil2_grenzen.csv", index=False)
+
+    # ---- Grafiken
+    zeit = de.index.tz_convert(TZ)
+    # 1 Speicherdauer
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+    d = df_sd[df_sd.wirkungsgrad == ETA]
+    xs = [str(v) if v != "unbegrenzt" else "∞" for v in d.dauer_h]
+    beschr = {"24": "1 Tag", "72": "3 Tage", "168": "1 Woche", "336": "2 Wochen", "720": "1 Monat",
+              "2160": "3 Monate", "∞": "unbegrenzt"}  # fmt: skip
+    ax.plot(range(len(d)), d.faktor_de.astype(float), "o-", color=BLAU, label="Deutschland allein")
+    ax.plot(range(len(d)), d.faktor_kupferplatte.astype(float), "s-", color=ROT,
+            label="DE + 10 Nachbarn, Kupferplatte")  # fmt: skip
+    for i, (a, b) in enumerate(
+        zip(d.faktor_de.astype(float), d.faktor_kupferplatte.astype(float), strict=True)
+    ):
+        ax.annotate(f"{a:.1f}", (i, a), textcoords="offset points", xytext=(0, 7), ha="center",
+                    fontsize=8, color=BLAU)  # fmt: skip
+        ax.annotate(f"{b:.1f}", (i, b), textcoords="offset points", xytext=(0, -14), ha="center",
+                    fontsize=8, color=ROT)  # fmt: skip
+    ax.axvline(xs.index("168"), color=FARBE["grau"], ls=":", lw=1)
+    ax.set_xticks(range(len(d)), [beschr[x] for x in xs])
+    ax.set_ylabel("Faktor auf Wind + PV 2025")
+    ax.set_xlabel("Speicherenergie in Stunden mittlerer Last")
+    ax.set_title(f"Nötiger Zubau nach Speichergröße (Wirkungsgrad {ETA:.0%}, Wetter 2025)")
+    ax.set_yscale("log")
+    ax.set_yticks([1, 2, 3, 5, 10, 20, 50], ["1", "2", "3", "5", "10", "20", "50"])
+    ax.grid(alpha=0.3)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(gra / "speicherdauer.png", dpi=150)
+    plt.close(fig)
+
+    # 2 Mix
+    fig, ax = plt.subplots(figsize=(7, 4.6))
+    m = df_mix[df_mix.pv_faktor != "inf"]
+    ax.plot(m.wind_faktor.astype(float), m.pv_faktor.astype(float), "o-", color=BLAU)
+    for _, r in m.iterrows():
+        ax.annotate(f"{float(r.summe_gw):.0f} GW", (float(r.wind_faktor), float(r.pv_faktor)),
+                    textcoords="offset points", xytext=(6, 4), fontsize=8)  # fmt: skip
+    ax.plot([f_basis], [f_basis], "*", ms=14, color=ROT, label=f"gleicher Faktor {f_basis:.1f}")
+    ax.set_xlabel("Faktor Wind (an Land + See) auf 2025")
+    ax.set_ylabel("nötiger Faktor PV auf 2025")
+    ax.set_title("Deutschland allein: Kombinationen mit 1 Woche Speicher")
+    ax.grid(alpha=0.3)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(gra / "mix.png", dpi=150)
+    plt.close(fig)
+
+    # 3 Ladestand
+    s_de = simuliere(f_basis * de.variabel + de.fest - de.last, e_de, ETA, spur=True)
+    f_reg = float(df_t2.loc[df_t2.variante == "kupferplatte", "faktor"].iloc[0])
+    s_re = simuliere(f_reg * reg_var + reg_fest - reg_last, e_reg, ETA, spur=True)
+    fig, ax = plt.subplots(figsize=(9, 4))
+    ax.plot(zeit, 100 * s_de["soc"] / e_de, color=BLAU, lw=0.8,
+            label=f"Deutschland allein, f = {f_basis:.1f}")  # fmt: skip
+    ax.plot(zeit, 100 * s_re["soc"] / e_reg, color=ROT, lw=0.8,
+            label=f"DE + Nachbarn, Kupferplatte, f = {f_reg:.1f}")  # fmt: skip
+    ax.set_ylabel("Ladestand in % (100 % = 1 Woche Last)")
+    ax.set_title("Ladestand des Speichers über das Jahr 2025")
+    ax.set_ylim(-3, 103)
+    ax.grid(alpha=0.3)
+    ax.legend(loc="lower left")
+    fig.tight_layout()
+    fig.savefig(gra / "ladestand.png", dpi=150)
+    plt.close(fig)
+
+    # 4 Wochenbilanz DE
+    wo = pd.DataFrame(
+        {"last": de.last, "ee_ist": de.variabel + de.fest,
+         "ee_f": f_basis * de.variabel + de.fest},
+        index=zeit,
+    ).resample("W-MON", label="left", closed="left").sum() / 1000  # fmt: skip
+    fig, ax = plt.subplots(figsize=(9, 4))
+    ax.bar(wo.index, wo.ee_f, width=5, color=FARBE["wind"], alpha=0.6,
+           label=f"Erneuerbare mit f = {f_basis:.1f}")  # fmt: skip
+    ax.bar(wo.index, wo.ee_ist, width=5, color=FARBE["wind"], label="Erneuerbare 2025 (Ist)")
+    ax.plot(wo.index, wo["last"], color="black", lw=1.5, label="Last")
+    ax.set_ylabel("TWh je Woche")
+    ax.set_title("Deutschland 2025: Wochenenergie Last und Erneuerbare")
+    ax.grid(alpha=0.3, axis="y")
+    ax.legend(loc="upper center", ncol=3, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(gra / "wochenbilanz.png", dpi=150)
+    plt.close(fig)
+
+    # ---- Laufprotokoll
+    commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=HIER, check=False
+    )
+    eingaben = sorted((args.cache / "ec").glob("*.json"))
+    info = {
+        "job": JOB["id"],
+        "job_sha256": sha256(JOB_PFAD),
+        "git_commit": commit.stdout.strip() or None,
+        "gestartet": gestartet.isoformat(timespec="seconds"),
+        "beendet": datetime.now(UTC).isoformat(timespec="seconds"),
+        "zeitraum": {
+            "jahr": JAHR,
+            "von": de.index[0].isoformat(),
+            "bis_exklusiv": (de.index[-1] + pd.Timedelta("1h")).isoformat(),
+            "wetterjahre_de": WETTERJAHRE,
+        },
+        "umfang": {
+            "stunden": T,
+            "laender": len(laender),
+            "grenzen_gerichtet": len(kanten),
+            "lp_variablen_max": max(int(r.get("variablen", 0)) for r in ergebnisse_lp.values()),
+        },
+        "fehlende_stundenwerte_interpoliert": FEHLEND,
+        "eingangsdateien_sha256": {p.name: sha256(p) for p in eingaben},
+        "annahmen": [
+            "Wind und PV jedes Landes linear mit f skaliert (gleiches Profil wie 2025, inklusive"
+            " der 2025 schon abgeregelten Mengen)",
+            "Biomasse, Lauf- und Speicherwasser, Geothermie mit Ist-Profil 2025",
+            "Speicherleistung unbegrenzt, Verluste nur über den Wirkungsgrad",
+            "Kein Austausch mit Ländern außerhalb des Gebiets (IT, ES, GB, ...)",
+            "Kuppelleistung = höchster stündlicher kommerzieller Austausch 2025 je Richtung,"
+            " Netz innerhalb der Länder als Kupferplatte, keine Übertragungsverluste",
+            "Last wie 2025 (keine zusätzliche Elektrifizierung)",
+        ],
+        "solver": "HiGHS (highspy), Innere-Punkte-Verfahren ohne Crossover",
+    }
+    (tab / "lauf.json").write_text(json.dumps(info, indent=1, ensure_ascii=False) + "\n")
+    print(json.dumps({k: v for k, v in info.items() if k != "eingangsdateien_sha256"}, indent=1,
+                     ensure_ascii=False))  # fmt: skip
+
+
+if __name__ == "__main__":
+    main()
