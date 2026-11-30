@@ -17,8 +17,8 @@ bleibt. Der Ladestand am Jahresende muss den am Jahresanfang erreichen (zyklisch
 Aufruf aus dem Repository-Wurzelverzeichnis::
 
     uv run --no-project python -I docs/analysen/ee-vollversorgung-speicher/abruf.py --cache /tmp/eev
-    uv run --no-project --with pandas --with numpy --with scipy --with highspy --with matplotlib --with pyyaml \\
-        python docs/analysen/ee-vollversorgung-speicher/auswertung.py --cache /tmp/eev
+    uv run --no-project --with pandas --with numpy --with scipy --with highspy \\
+        --with matplotlib --with pyyaml python docs/analysen/ee-vollversorgung-speicher/auswertung.py --cache /tmp/eev
 """
 
 from __future__ import annotations
@@ -149,6 +149,19 @@ def kapazitaet(cache: Path, land: str, jahr: int) -> dict[str, float]:
     return aus
 
 
+def kapazitaet_heute(cache: Path, land: str) -> dict[str, float]:
+    """Letzter vorhandener Jahreswert der installierten Leistung (Stand heute), GW."""
+    d = json.loads((cache / "ec" / f"installed_power_{land}.json").read_text())
+    aus: dict[str, float] = {}
+    for p in d["production_types"]:
+        name = "Solar" if p["name"] in ("Solar AC", "Solar") else p["name"]
+        if name not in VARIABEL or name in aus:
+            continue
+        werte = [float(v) for v in p["data"] if v is not None]
+        aus[name] = werte[-1] if werte else 0.0
+    return aus
+
+
 def grenzen(cache: Path) -> pd.DataFrame:
     """Höchster stündlicher kommerzieller Austausch 2025 je Grenze und Richtung (GW)."""
     zeilen: dict[tuple[str, str], float] = {}
@@ -185,6 +198,7 @@ class Land:
         self.fest_ohne_sw = spalte(df, [n for n in FEST if n != "Hydro water reservoir"])
         self.kern = spalte(df, ["Nuclear"])
         self.kap = kapazitaet(cache, land, jahr)
+        self.kap_heute = kapazitaet_heute(cache, land)
 
     @property
     def fest(self) -> np.ndarray:
@@ -289,13 +303,14 @@ def kleinster_faktor(
 
 def kennzahlen(
     var: np.ndarray, fest: np.ndarray, last: np.ndarray, e: float, eta: float, f: float,
-    kap: float,
+    kap: float, kap_heute: float,
 ) -> dict[str, Any]:  # fmt: skip
     s = simuliere(f * var + fest - last, e, eta, spur=True)
     erz_var = float((f * var).sum())
     return {
         "faktor": round(f, 3),
         "wind_pv_gw_installiert": round(f * kap, 1),
+        "faktor_auf_park_heute": round(f * kap / kap_heute, 3),
         "wind_pv_twh": round(erz_var / 1000, 1),
         "last_twh": round(float(last.sum()) / 1000, 1),
         "speicher_twh": round(e / 1000, 2),
@@ -527,6 +542,10 @@ def main() -> None:
             "kernkraft_twh": round(x.kern.sum() / 1000, 1),
             "pv_gw": round(x.kap.get("Solar", 0), 1),
             "wind_gw": round(kap_wind, 1),
+            "pv_gw_heute": round(x.kap_heute.get("Solar", 0), 1),
+            "wind_gw_heute": round(
+                x.kap_heute.get("Wind onshore", 0) + x.kap_heute.get("Wind offshore", 0), 1
+            ),
             "ee_anteil_last": round((x.variabel + x.fest).sum() / x.last.sum(), 3),
         })  # fmt: skip
     df_l = pd.DataFrame(zeilen)
@@ -541,23 +560,26 @@ def main() -> None:
     print(df_l.to_string())
 
     kap_de = de.kap["Solar"] + de.kap["Wind onshore"] + de.kap["Wind offshore"]
+    kh = de.kap_heute
+    kap_de_heute = kh["Solar"] + kh["Wind onshore"] + kh["Wind offshore"]
     e_de = DAUER_H * de.last.mean()
 
     # ---- Teil 1: Varianten
     t1 = []
     for eta in ETAS:
         f = kleinster_faktor(de.variabel, de.fest, de.last, e_de, eta)
-        t1.append({"variante": f"basis_eta_{eta:.2f}", "wirkungsgrad": eta,
-                   **kennzahlen(de.variabel, de.fest, de.last, e_de, eta, f, kap_de)})  # fmt: skip
+        k = kennzahlen(de.variabel, de.fest, de.last, e_de, eta, f, kap_de, kap_de_heute)
+        t1.append({"variante": f"basis_eta_{eta:.2f}", "wirkungsgrad": eta, **k})
     # nur Wind bzw. nur PV skaliert
-    for name, var, fest_extra, kap in (
-        ("nur_wind", de.wind, de.solar, de.kap["Wind onshore"] + de.kap["Wind offshore"]),
-        ("nur_pv", de.solar, de.wind, de.kap["Solar"]),
-    ):
+    for name, var, fest_extra, kap, kap_h in (
+        ("nur_wind", de.wind, de.solar, de.kap["Wind onshore"] + de.kap["Wind offshore"],
+         kh["Wind onshore"] + kh["Wind offshore"]),
+        ("nur_pv", de.solar, de.wind, de.kap["Solar"], kh["Solar"]),
+    ):  # fmt: skip
         f = kleinster_faktor(var, de.fest + fest_extra, de.last, e_de, ETA, hoch=2000.0)
         zeile: dict[str, Any] = {"variante": name, "wirkungsgrad": ETA}
         if math.isfinite(f):
-            zeile |= kennzahlen(var, de.fest + fest_extra, de.last, e_de, ETA, f, kap)
+            zeile |= kennzahlen(var, de.fest + fest_extra, de.last, e_de, ETA, f, kap, kap_h)
         else:
             zeile["faktor"] = "inf"
         t1.append(zeile)
@@ -634,14 +656,21 @@ def main() -> None:
         x.kap.get("Solar", 0) + x.kap.get("Wind onshore", 0) + x.kap.get("Wind offshore", 0)
         for x in laender
     )
+    kap_reg_heute = sum(
+        x.kap_heute.get("Solar", 0)
+        + x.kap_heute.get("Wind onshore", 0)
+        + x.kap_heute.get("Wind offshore", 0)
+        for x in laender
+    )
     t2: list[dict[str, Any]] = []
     e_reg = DAUER_H * reg_last.mean()
     for kern, kname in ((False, ""), (True, "_kernkraft")):
         fest = reg_fest + reg_kern if kern else reg_fest
         f = kleinster_faktor(reg_var, fest, reg_last, e_reg, ETA)
-        k = kennzahlen(reg_var, fest, reg_last, e_reg, ETA, f, kap_reg)
+        k = kennzahlen(reg_var, fest, reg_last, e_reg, ETA, f, kap_reg, kap_reg_heute)
         t2.append({"variante": f"gemeinsam_kupferplatte{kname}", "verfahren": "greedy", **k,
-                   "faktor_de": round(f, 3), "de_wind_pv_gw": round(f * kap_de, 1)})  # fmt: skip
+                   "faktor_de": round(f, 3), "de_wind_pv_gw": round(f * kap_de, 1),
+                   "faktor_de_auf_park_heute": round(f * kap_de / kap_de_heute, 3)})  # fmt: skip
     ergebnisse_lp: dict[str, dict[str, Any]] = {}
     for name, kn, flex, kern, je in TEIL2_LP:
         r = lp_netz(laender, kanten if kn else None, ETA, DAUER_H, flex, kern, je)
@@ -663,6 +692,7 @@ def main() -> None:
             "entlade_gw_max": round(r.get("entlade_gw_max", math.nan), 1),
             "vollzyklen": round(r.get("entladen_twh", math.nan) * 1000 / e_reg, 1),
             "faktor_de": round(f_de, 3), "de_wind_pv_gw": round(f_de * kap_de, 1),
+            "faktor_de_auf_park_heute": round(f_de * kap_de / kap_de_heute, 3),
             "sekunden": r.get("sekunden"),
         })  # fmt: skip
     # Kontrolle: LP für DE allein muss den Greedy-Wert treffen
