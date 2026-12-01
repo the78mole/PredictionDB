@@ -39,6 +39,7 @@ STD = [
     "bev",
     "p2g",
     "rsoc_strom",
+    "ungedeckt",
 ]
 
 
@@ -70,6 +71,7 @@ class Annahmen:
     eta_p2g: float = 0.60  # Strom -> Methan (Heizwert)
     rsoc: bool = False  # reversible Festoxidzellen als eigener Baustein neben dem BHKW-Bestand
     eta_rsoc: float = 0.742  # Gas -> Strom der reversiblen Zelle
+    ungedeckt_eur_mwh: float = 0.0  # > 0: ungedeckte Last erlaubt, mit diesen Strafkosten
     p2g_methan_max_gwh_a: float = 0.0  # Grenze durch das CO2 aus dem Biogas
     bio_fix_mrd_eur_a: float = 0.0  # Aufbereitung und Einspeisung (feste Jahreskosten)
     bev_tag: np.ndarray | None = None  # Tagesnummer je Stunde (0, 1, ...)
@@ -152,6 +154,8 @@ def baue(profile: dict[str, np.ndarray], last: np.ndarray, fest: np.ndarray, a: 
     ub[off["fossil"] : off["fossil"] + T] = a.fossil_max_gw
     ub[off["bev"] : off["bev"] + T] = a.bev_max_gw if a.bev_tag_gwh is not None else 0.0
     ub[off["p2g"] : off["p2g"] + T] = np.inf if (a.p2g or a.rsoc) else 0.0
+    c[off["ungedeckt"] : off["ungedeckt"] + T] = a.ungedeckt_eur_mwh * 1e3 / 1e9
+    ub[off["ungedeckt"] : off["ungedeckt"] + T] = np.inf if a.ungedeckt_eur_mwh > 0 else 0.0
     if not a.rsoc:
         ub[ik["rsoc"]] = 0.0
         ub[off["rsoc_strom"] : off["rsoc_strom"] + T] = 0.0
@@ -198,7 +202,7 @@ def baue(profile: dict[str, np.ndarray], last: np.ndarray, fest: np.ndarray, a: 
            (kap("wind_offshore"), profile["wind_offshore"]), (s("entladen"), 1.0), (s("gt"), 1.0),
            (s("gud"), 1.0), (s("fossil"), 1.0), (s("laden"), -1.0), (s("el"), -1.0),
            (s("bio"), 1.0), (s("waerme"), -1.0), (s("abregelung"), -1.0), (s("bev"), -1.0),
-           (s("p2g"), -1.0), (s("rsoc_strom"), 1.0)],
+           (s("p2g"), -1.0), (s("rsoc_strom"), 1.0), (s("ungedeckt"), 1.0)],
           last - fest, last - fest, T)  # fmt: skip
     # Gasnetz (Gas, Heizwert): g_t - g_{t-1} + bio_t / eta_bhkw - eta_p2g p2g_t = Zufluss
     zu = np.full(T, a.bio_zufluss_gw)

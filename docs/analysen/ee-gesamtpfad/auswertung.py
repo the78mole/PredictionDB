@@ -84,8 +84,9 @@ def annahmen_stuetzjahr(fall: Any, jahr: int, k: dict[str, float],
     f_eur = _je_jahr(fos["grenzkosten_eur_mwh"])[jahr]
     gas = fall.zufluss / ap.ETA_BHKW
     return modell.Annahmen(
-        kosten=k, wert_h2=0.0, h2_absatz_max_gw=h2,
-        untergrenze=dict(unter) | {"h2_absatz": h2}, obergrenze=dict(ap.OBERGRENZE),
+        kosten=k, wert_h2=float(MAN["strafkosten_eur_mwh"]["wasserstoff"]), h2_absatz_max_gw=h2,
+        untergrenze=dict(unter), obergrenze=dict(ap.OBERGRENZE),
+        ungedeckt_eur_mwh=float(MAN["strafkosten_eur_mwh"]["strom"]),
         aus=("h2_gt", "h2_gud"),
         fossil_eur_mwh=float(f_eur or 0.0),
         fossil_max_gw=float(_je_jahr(fos["leistung_gw"])[jahr]),
@@ -189,13 +190,17 @@ def tabellen(p: dict[str, Any], tab: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
             u["zubau"][n] * u["k"].get(n, 0.0) * 1e6 / 1e9 for u in teile[: i + 1] for n in ZUBAU
         )
         betrieb = float(e["kosten"]["fossil"] + e["kosten"]["waerme_erloes"])
+        betrieb += float(sd["ungedeckt"].sum()) * a.ungedeckt_eur_mwh * 1e3 / 1e9
         last = fall.last_twh_a()
         el_twh = float(sd["el"].sum()) / 1000
         zeilen.append({
             "jahr": j,
             "elektrifizierung": fall.elektr,
             "last_twh": round(last, 1),
-            "h2_inland_twh": round(a.h2_absatz_max_gw * 8.76, 0),
+            "h2_ziel_twh": round(a.h2_absatz_max_gw * 8.76, 0),
+            "h2_inland_twh": round(kp["h2_absatz"] * 8.76, 1),
+            "ungedeckt_twh": round(float(sd["ungedeckt"].sum()) / 1000, 2),
+            "ungedeckt_gw_max": round(float(sd["ungedeckt"].max()), 1),
             "pv_gw": round(kp["pv"], 1), "wind_onshore_gw": round(kp["wind_onshore"], 1),
             "wind_offshore_gw": round(kp["wind_offshore"], 1),
             "wind_pv_gw": round(sum(kp[x] for x in TECH), 1),
@@ -255,6 +260,17 @@ def pruefung_2050(p: dict[str, Any], laender: dict[int, Any], cache: Path,
         zeilen.append({"baustein": n, "pfad_2050": round(park[n] / 0.999, 2),
                        "alle_wetterjahre": round(r["kap"][n], 2),
                        "nachruestung": round(r["kap"][n] - park[n] / 0.999, 2)})  # fmt: skip
+    sd = r["std"]
+    n_j = len(ap.JAHRE)
+    zeilen.append(
+        {
+            "baustein": "ungedeckt_twh_je_jahr",
+            "alle_wetterjahre": round(float(sd["ungedeckt"].sum()) / 1000 / n_j, 2),
+        }
+    )
+    zeilen.append({"baustein": "h2_inland_twh_je_jahr",
+                   "pfad_2050": round(float(t["erg"]["kap"]["h2_absatz"]) * 8.76, 1),
+                   "alle_wetterjahre": round(r["kap"]["h2_absatz"] * 8.76, 1)})  # fmt: skip
     d = pd.DataFrame(zeilen)
     extra = {
         "baustein": "kosten_nachruestung_mrd_eur_a",

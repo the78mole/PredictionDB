@@ -41,6 +41,9 @@ inputs:
       grenzkosten_eur_mwh: {2030: 108, 2035: 124, 2040: 140, 2045: null, 2050: null}
       leistung_gw: {2030: 100, 2035: 80, 2040: 60, 2045: 0, 2050: 0}
     diskontsatz_real: 0.03     # zwischen den Stützjahren
+    strafkosten_eur_mwh:       # Annahmen, damit das LP immer lösbar ist; Fehlmengen werden ausgewiesen
+      strom: 10000             # ungedeckte Last (Größenordnung Wert der Versorgungssicherheit)
+      wasserstoff: 1000        # Wert je MWh H2 bis zum Ziel, weit über Importpreisen
 method:
   stuetzjahre: [2030, 2035, 2040, 2045, 2050]
   jahre_je_stuetzjahr: {2030: 4, 2035: 5, 2040: 5, 2045: 5, 2050: 5}
@@ -52,9 +55,11 @@ method:
     Stützjahr x Jahre, abgezinst mit 3 % auf 2026
   bausteine: Wind, PV (Flächengrenzen wie ../ee-ausbaupfad), Natrium-Ionen-Batterie,
     Biomethan im Gasnetz mit BHKW-Bestand 9,6 GW (40 %), reversible Festoxidzellen (74 % Strom,
-    60 % Strom zu Methan, CO2 aus Biogas als Grenze), Elektrolyse mit festem Wasserstoffabsatz
-    im Inland, Kavernenspeicher, Prozesswärme bis 50 GW (Wert 60 EUR/MWh), Wärmepumpen und
+    60 % Strom zu Methan, CO2 aus Biogas als Grenze), Elektrolyse mit Wasserstoffabsatz im Inland
+    bis zum Ziel (Fehlmenge mit Strafkosten), Kavernenspeicher, Prozesswärme bis 50 GW (Wert 60 EUR/MWh), Wärmepumpen und
     E-Autos (im Tag frei) nach Elektrifizierungsanteil
+  fehlmengen: ungedeckte Last und verfehltes Wasserstoffziel sind erlaubt, kosten aber
+    Strafkosten und werden ausgewiesen (zeigt, wo Zubaugrenzen nicht reichen)
   ohne: Gaskraftwerke, Wasserstoff-Rückverstromung, Neubau fossiler Anlagen, Nachbarländer
   pruefung_2050: LP über 2021-2025 mit dem Park 2050 als Untergrenze und Kosten 2050; Ergebnis
     ist der Nachrüstbedarf für die schlechteren Wetterjahre
