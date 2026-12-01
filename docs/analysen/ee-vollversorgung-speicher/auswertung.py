@@ -922,6 +922,9 @@ def lp_biogas(
         c[o_r : o_r + T] = 1e-7  # ruhiger Biogas-Fahrplan
     h = highspy.Highs()
     h.setOptionValue("output_flag", False)
+    # gleiche Thread-Zahl wie lp_netz: HiGHS legt den Thread-Pool beim ersten Lauf je Prozess
+    # fest, eine abweichende Zahl in einem späteren Modell endet ohne Status
+    h.setOptionValue("threads", 1)
     lp = highspy.HighsLp()
     lp.num_col_ = n
     lp.num_row_ = 5 * T
