@@ -1,9 +1,9 @@
 {
  "job": "ee-vollversorgung-speicher",
- "job_sha256": "e5856b9a3ffedceb6d65b2d77c0905cb8d4aec1de5f94d2173b5116f5bfbaa22",
- "git_commit": "8b6dd1c74a28ff98710d943cf25d25dec56e885f",
- "gestartet": "2026-12-01T00:53:28+00:00",
- "beendet": "2026-12-01T01:11:04+00:00",
+ "job_sha256": "68d41620f4a30f82ffba1712f520b51ab77fc3713b9574a7643eea49867a59b0",
+ "git_commit": "1660ff9c7dbdaaa00593c6eda73c0a5ff0b65998",
+ "gestartet": "2026-12-01T02:35:23+00:00",
+ "beendet": "2026-12-01T02:50:03+00:00",
  "zeitraum": {
   "jahr": 2025,
   "von": "2024-12-31T23:00:00+00:00",
@@ -99,12 +99,16 @@
   "public_power_se_2025.json": "7aa4baa5e02bcd188671b1dcd75e882d01e84c80f8efd9ca7412e06917a80647"
  },
  "annahmen": [
-  "Wind und PV jedes Landes linear mit f skaliert (gleiches Profil wie 2025, inklusive der 2025 schon abgeregelten Mengen)",
+  "Wind und PV jedes Landes linear mit f skaliert (gleiches Profil wie 2025; die 2025 schon abgeregelten Mengen fehlen in den Profilen)",
   "Biomasse, Lauf- und Speicherwasser, Geothermie mit Ist-Profil 2025",
   "Speicherleistung unbegrenzt, Verluste nur über den Wirkungsgrad",
   "Kein Austausch mit Ländern außerhalb des Gebiets (IT, ES, GB, ...)",
   "Kuppelleistung = höchster stündlicher kommerzieller Austausch 2025 je Richtung, Netz innerhalb der Länder als Kupferplatte, keine Übertragungsverluste",
   "Last wie 2025 (keine zusätzliche Elektrifizierung)"
  ],
+ "teil4_gaszufluss_gw": {
+  "2025": 4.116,
+  "okt_nov_2026": 3.997
+ },
  "solver": "HiGHS (highspy), Innere-Punkte-Verfahren ohne Crossover"
 }
