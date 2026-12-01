@@ -82,12 +82,27 @@ method:
     ladestand_start: 1.0       # in Teil 1 ist der Speicher Ende September voll
     austausch: keiner
     detailwochen: 2            # 7-Tage-Fenster ab Mitternacht mit der geringsten EE-Erzeugung
+  teil4:                       # Nachtrag 01.12.2026 auf Rückfrage
+    frage: >
+      Verschiebungsfähigkeit von Biogasanlagen bei 2,5-fachem Überbau (Leistung) und einem
+      Biogasspeicher für 2 Tage
+    ueberbau: 2.5              # Leistung = 2,5 x mittlere Biomasse-Erzeugung
+    gasspeicher_h: 48          # Gasspeicher = 48 h x mittlere Erzeugung
+    gaszufluss: konstant, mittlere Biomasse-Erzeugung des Zeitraums (ganze Kategorie Biomasse)
+    varianten:                 # Jahr 2025, Deutschland allein, kleinstes f (LP, zyklisch)
+      - {ueberbau: 1, gasspeicher_h: 0}      # Kontrolle: entspricht Teil 1
+      - {ueberbau: 2.5, gasspeicher_h: 48}   # Auftrag
+      - {ueberbau: 2.5, gasspeicher_h: 168}
+      - {ueberbau: 4, gasspeicher_h: 48}
+    okt_nov_2026: Fahrplan als LP (Ziel kleinste ungedeckte Energie), Start Batterie und
+      Gasspeicher voll, Park aus Teil 1 und aus Teil 4
   metrics: [faktor_f, installierte_leistung_gw, abregelung_anteil, lade_gw_max, entlade_gw_max,
             vollzyklen]
 outputs:
   tables: [laender_2025, teil1_varianten, teil1_speicherdauer, teil1_mix, teil1_wetterjahre,
            teil2_varianten, teil2_faktoren_je_land, teil2_grenzen, teil3_zusammenfassung,
-           teil3_tage, teil3_detailwochen, vergleich_batterien]
+           teil3_tage, teil3_detailwochen, vergleich_batterien, teil4_jahr,
+           teil4_okt_nov]
   figures: [speicherdauer, mix, ladestand, faktoren_je_land, wochenbilanz, teil3_okt_nov,
-            teil3_woche_1, teil3_woche_2]
+            teil3_woche_1, teil3_woche_2, teil4_okt_nov, teil4_woche_1]
 schedule: once

@@ -630,7 +630,7 @@ def speicher_fahrplan(
 
 def ec_diagramm(
     df: pd.DataFrame, plan: dict[str, np.ndarray], e: float, titel: str, unter: str, pfad: Path,
-    tick_tage: int,
+    tick_tage: int, gas_e: float = 0.0,
 ) -> None:  # fmt: skip
     """Gestapelte Erzeugung, Batterie, Last und Füllstand im Stil von Energy-Charts."""
     x = df.index.tz_convert(TZ).tz_localize(None)
@@ -665,7 +665,11 @@ def ec_diagramm(
     ax.text(0.5, 1.01, unter, transform=ax.transAxes, ha="center", va="bottom", fontsize=10,
             color="#555555")  # fmt: skip
     ax2.fill_between(x, 0, 100 * plan["soc"] / e, color="#3f9fd8", alpha=0.35, lw=0)
-    ax2.plot(x, 100 * plan["soc"] / e, color="#1f6fa8", lw=1.3, label="Füllstand")
+    ax2.plot(x, 100 * plan["soc"] / e, color="#1f6fa8", lw=1.3, label="Batterie")
+    if gas_e > 0 and "gas_soc" in plan:
+        ax2.plot(x, 100 * plan["gas_soc"] / gas_e, color="#2e8b57", lw=1.3,
+                 label=f"Biogasspeicher (100 % = {gas_e:.0f} GWh)")  # fmt: skip
+        ax2.legend(loc="lower right", fontsize=8, frameon=False)
     ax2.set_ylim(0, 105)
     ax2.set_yticks([0, 25, 50, 75, 100])
     ax2.set_ylabel(f"Füllstand (%)\n100 % = {e / 1000:.1f} TWh", fontsize=10, color="#444444")
@@ -827,6 +831,241 @@ def teil3(cache: Path, de: Land, f: float, tab: Path, gra: Path) -> dict[str, An
     return {"zusammenfassung": zus, "wochen": wz}
 
 
+# --------------------------------------------------------------------------- Teil 4
+
+
+def lp_biogas(
+    var: np.ndarray, fest: np.ndarray, last: np.ndarray, zufluss: float, e: float, eta: float,
+    p_gas: float, g_gas: float, dt: float, f_fest: float | None = None,
+    start: tuple[float, float] | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """Ein Knoten mit Batterie und flexiblem Biogas (konstanter Gaszufluss, Gasspeicher).
+
+    ``f_fest`` None: kleinstes f, Speicher zyklisch. Sonst f fest, Startfüllstände ``start``
+    (Batterie, Gas in GWh), Ziel kleinste ungedeckte Energie. Kleine Kosten auf Laden,
+    Bei festem f machen kleine Kosten den Fahrplan eindeutig (siehe unten).
+    """
+    T = len(last)
+    w = math.sqrt(eta)
+    o_ch, o_dis, o_soc, o_g, o_gs, o_u, o_r = (1 + k * T for k in range(7))
+    n = 1 + 7 * T
+    lb = np.zeros(n)
+    ub = np.full(n, np.inf)
+    ub[o_soc : o_soc + T] = e
+    ub[o_g : o_g + T] = p_gas
+    ub[o_gs : o_gs + T] = g_gas
+    if f_fest is None:
+        ub[o_u : o_u + T] = 0.0
+    else:
+        lb[0] = ub[0] = f_fest
+    t = np.arange(T)
+    rows, cols, vals, rlo, rhi = [], [], [], [], []
+    # Bilanz: f var + g + dis - ch + u >= last - fest
+    z = t
+    for c, v in ((np.zeros(T, int), var), (o_g + t, 1.0), (o_dis + t, 1.0), (o_ch + t, -1.0),
+                 (o_u + t, 1.0)):  # fmt: skip
+        rows.append(z)
+        cols.append(c)
+        vals.append(np.broadcast_to(np.asarray(v, dtype=float), (T,)).copy())
+    rlo.append(last - fest)
+    rhi.append(np.full(T, np.inf))
+    zyklisch = f_fest is None
+    s0 = (0.0, 0.0) if start is None else start
+    # Batterie: soc_t - soc_{t-1} - w ch dt + dis dt / w = 0
+    z = T + t
+    rows += [z, z, z]
+    cols += [o_soc + t, o_ch + t, o_dis + t]
+    vals += [np.ones(T), np.full(T, -w * dt), np.full(T, dt / w)]
+    m = t if zyklisch else t[1:]
+    rows.append(T + m)
+    cols.append(o_soc + (m - 1) % T)
+    vals.append(-np.ones(len(m)))
+    b = np.zeros(T)
+    if not zyklisch:
+        b[0] = s0[0]
+    rlo.append(b)
+    rhi.append(b)
+    # Gas: gs_t - gs_{t-1} + g dt = zufluss dt
+    z = 2 * T + t
+    rows += [z, z]
+    cols += [o_gs + t, o_g + t]
+    vals += [np.ones(T), np.full(T, dt)]
+    rows.append(2 * T + m)
+    cols.append(o_gs + (m - 1) % T)
+    vals.append(-np.ones(len(m)))
+    b = np.full(T, zufluss * dt)
+    if not zyklisch:
+        b[0] += s0[1]
+    rlo.append(b)
+    rhi.append(b)
+    # Rampe des Biogases: r_t >= |g_t - g_{t-1}| (nur mit Kosten bei festem f)
+    for vz, z in ((1.0, 3 * T + t[1:]), (-1.0, 4 * T + t[1:])):
+        rows += [z, z, z]
+        cols += [o_r + t[1:], o_g + t[1:], o_g + t[:-1]]
+        vals += [np.ones(T - 1), np.full(T - 1, -vz), np.full(T - 1, vz)]
+    for _ in range(2):
+        rlo.append(np.zeros(T))
+        rhi.append(np.full(T, np.inf))
+    a = sparse.csc_matrix(
+        (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(5 * T, n)
+    )
+    c = np.zeros(n)
+    c[0] = 1.0
+    c[o_u : o_u + T] = 1.0 * dt
+    if not zyklisch:
+        # Fahrplan eindeutig machen: Restenergie am Ende hat einen kleinen Wert, Laden kostet
+        # sehr wenig (kein gleichzeitiges Laden und Entladen), Batterie entladen etwas mehr als
+        # Biogas (Gas zuerst, die Batterie hat Verluste)
+        c[o_ch : o_ch + T] = 1e-6 * dt
+        c[o_dis : o_dis + T] = 1e-5 * dt
+        c[o_soc + T - 1] = -5e-6
+        c[o_r : o_r + T] = 1e-7  # ruhiger Biogas-Fahrplan
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    lp = highspy.HighsLp()
+    lp.num_col_ = n
+    lp.num_row_ = 5 * T
+    lp.col_cost_ = c
+    lp.col_lower_ = lb
+    lp.col_upper_ = ub
+    lp.row_lower_ = np.concatenate(rlo)
+    lp.row_upper_ = np.concatenate(rhi)
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_ = a.indptr
+    lp.a_matrix_.index_ = a.indices
+    lp.a_matrix_.value_ = a.data
+    lp.a_matrix_.num_col_ = n
+    lp.a_matrix_.num_row_ = 5 * T
+    h.passModel(lp)
+    h.run()
+    status = h.modelStatusToString(h.getModelStatus())
+    if status != "Optimal":
+        raise RuntimeError(f"HiGHS Biogas: {status}")
+    xv = np.asarray(h.getSolution().col_value)
+    spalten = (("laden", o_ch), ("entladen", o_dis), ("soc", o_soc), ("gas", o_g),
+               ("gas_soc", o_gs), ("fehlt", o_u))  # fmt: skip
+    sl = {k: xv[o : o + T] for k, o in spalten}
+    sl = {k: np.clip(v, 0, None) for k, v in sl.items()}
+    sl["abregelung"] = np.clip(xv[0] * var + fest + sl["gas"] + sl["entladen"] - sl["laden"]
+                               + sl["fehlt"] - last, 0, None)  # fmt: skip
+    return {"faktor": float(xv[0]), **sl}
+
+
+def teil4(cache: Path, de: Land, f_basis: float, tab: Path, gra: Path) -> dict[str, Any]:
+    """Biogas flexibel: Leistung = Überbau x mittlere Erzeugung, Gasspeicher in Stunden."""
+    t4 = _M["teil4"]
+    e = DAUER_H * float(de.last.mean())
+    roh = lade_public_power(cache, "de", JAHR)
+    bio_ist = roh["Biomass"].fillna(0.0).clip(lower=0.0).to_numpy()
+    zufluss = float(bio_ist.mean())
+    fest_ohne_bio = de.fest - bio_ist
+    zeilen = []
+    for v in t4["varianten"]:
+        ueb, std = float(v["ueberbau"]), float(v["gasspeicher_h"])
+        r = lp_biogas(de.variabel, fest_ohne_bio, de.last, zufluss, e, ETA, ueb * zufluss,
+                      std * zufluss, 1.0)  # fmt: skip
+        f = r["faktor"]
+        zeilen.append({
+            "ueberbau": ueb, "gasspeicher_h": std,
+            "biogas_gw": round(ueb * zufluss, 1), "gasspeicher_gwh": round(std * zufluss, 0),
+            "faktor": round(f, 3),
+            "aenderung_ggu_teil1": round(f / f_basis - 1, 3),
+            "wind_pv_gw_installiert": round(
+                f * (de.kap["Solar"] + de.kap["Wind onshore"] + de.kap["Wind offshore"]), 1),
+            "lade_gw_max": round(float(r["laden"].max()), 1),
+            "entlade_gw_max": round(float(r["entladen"].max()), 1),
+            "biogas_gw_max": round(float(r["gas"].max()), 1),
+            "biogas_twh": round(float(r["gas"].sum()) / 1000, 1),
+        })  # fmt: skip
+    df4 = pd.DataFrame(zeilen)
+    df4.to_csv(tab / "teil4_jahr.csv", index=False)
+    print(df4.to_string(), flush=True)
+    haupt = next(z for z in zeilen if z["ueberbau"] == float(t4["ueberbau"])
+                 and z["gasspeicher_h"] == float(t4["gasspeicher_h"]))  # fmt: skip
+
+    # Oktober und November 2026, Park aus Teil 1 (f_basis) und aus Teil 4
+    t3 = _M["teil3"]
+    df = lade_okt_nov(cache)
+    dt_h = 0.25
+    sk = {k: de.kap[k] / de.kap_heute[k] for k in ("Solar", "Wind onshore", "Wind offshore")}
+    var26 = (
+        sk["Solar"] * df["Solar"]
+        + sk["Wind onshore"] * df["Wind onshore"]
+        + sk["Wind offshore"] * df["Wind offshore"]
+    ).to_numpy()  # Park 2025 (f = 1)
+    bio26 = df["Biomass"].to_numpy()
+    zufluss26 = float(bio26.mean())
+    fest26 = (df[[EC_QUELLE[k] for k in EC_QUELLE if k not in ("Solar", "Wind Onshore",
+              "Wind Offshore", "Biomasse")]].sum(axis=1)).to_numpy()  # fmt: skip
+    last26 = df["Load"].to_numpy()
+    p_gas = float(t4["ueberbau"]) * zufluss26
+    g_gas = float(t4["gasspeicher_h"]) * zufluss26
+    s_batt = float(t3["ladestand_start"]) * e
+    ortszeit = df.index.tz_convert(TZ)
+    ergebnisse = []
+    plaene = {}
+    for name, f, flex, gas0 in (("kontrolle_biomasse_ist", f_basis, False, 0.0),
+                                ("faktor_teil1", f_basis, True, g_gas),
+                                ("faktor_teil1_gasspeicher_start_leer", f_basis, True, 0.0),
+                                ("faktor_teil4", float(haupt["faktor"]), True, g_gas)):  # fmt: skip
+        if flex:
+            r = lp_biogas(var26 * f, fest26, last26, zufluss26, e, ETA, p_gas, g_gas, dt_h,
+                          f_fest=1.0, start=(s_batt, gas0))  # fmt: skip
+        else:
+            r = lp_biogas(var26 * f, fest26 + bio26, last26, 0.0, e, ETA, 0.0, 0.0, dt_h,
+                          f_fest=1.0, start=(s_batt, 0.0))  # fmt: skip
+        plaene[name] = r
+        i_min = int(np.argmin(r["soc"]))
+        ergebnisse.append({
+            "park": name, "faktor": round(f, 3), "gasspeicher_start_gwh": round(gas0, 0),
+            "biogas_gw": round(p_gas, 1) if flex else 0.0,
+            "gasspeicher_gwh": round(g_gas, 0) if flex else 0.0,
+            "ungedeckt_twh": round(float(r["fehlt"].sum()) * dt_h / 1000, 3),
+            "ungedeckt_gw_max": round(float(r["fehlt"].max()), 1),
+            "ladestand_min_anteil": round(float(r["soc"][i_min]) / e, 3),
+            "ladestand_min_zeit": str(ortszeit[i_min]),
+            "ladestand_ende_anteil": round(float(r["soc"][-1]) / e, 3),
+            "lade_gw_max": round(float(r["laden"].max()), 1),
+            "entlade_gw_max": round(float(r["entladen"].max()), 1),
+            "biogas_gw_max": round(float(r["gas"].max()), 1),
+            "gasspeicher_leer_viertelstunden": int((r["gas_soc"] < 0.01 * g_gas).sum())
+            if flex else 0,
+        })  # fmt: skip
+    df4b = pd.DataFrame(ergebnisse)
+    df4b.to_csv(tab / "teil4_okt_nov.csv", index=False)
+    print(df4b.to_string(), flush=True)
+
+    # Diagramme mit dem Park aus Teil 1, Biomasse durch flexibles Biogas ersetzt
+    r = plaene["faktor_teil1"]
+    out = pd.DataFrame(index=df.index)
+    for name, quelle in EC_QUELLE.items():
+        out[name] = df[quelle]
+    for k, q in (("Solar", "Solar"), ("Wind Onshore", "Wind onshore"),
+                 ("Wind Offshore", "Wind offshore")):  # fmt: skip
+        out[k] = df[q] * f_basis * sk[q]
+    out["Biomasse"] = r["gas"]
+    out["last"] = last26
+    unter = (f"Biogas {p_gas:.0f} GW ({float(t4['ueberbau']):g}-fach), Gasspeicher "
+             f"{g_gas / 1000:.2f} TWh ({float(t4['gasspeicher_h']):g} h), Batterie "
+             f"{e / 1000:.1f} TWh, Wind und PV wie Teil 1")  # fmt: skip
+    ec_diagramm(out, r, e, "Oktober und November 2026 mit flexiblem Biogas", unter,
+                gra / "teil4_okt_nov.png", 7, gas_e=g_gas)  # fmt: skip
+    wochen = pd.read_csv(tab / "teil3_detailwochen.csv")
+    a = pd.Timestamp(str(wochen.loc[wochen.nr == 1, "von"].iloc[0]), tz=TZ)
+    b = a + pd.Timedelta(days=7)
+    m = (ortszeit >= a) & (ortszeit < b)
+    ec_diagramm(out.loc[m], {k: v[m] for k, v in r.items() if isinstance(v, np.ndarray)}, e,
+                f"Schwächste Woche mit flexiblem Biogas: {a:%d.%m.} bis "
+                f"{(b - pd.Timedelta('1D')):%d.%m.%Y}", unter, gra / "teil4_woche_1.png", 1,
+                gas_e=g_gas)  # fmt: skip
+    return {
+        "jahr": zeilen,
+        "okt_nov": ergebnisse,
+        "zufluss_gw_2025": zufluss,
+        "zufluss_gw_okt_nov_2026": zufluss26,
+    }
+
+
 # --------------------------------------------------------------------------- Ablauf
 
 
@@ -911,6 +1150,7 @@ def main() -> None:
 
     # ---- Teil 3: Oktober und November 2026 mit dem Park aus Teil 1
     erg3 = teil3(args.cache, de, f_basis, tab, gra)
+    erg4 = teil4(args.cache, de, f_basis, tab, gra)
 
     # ---- Vergleich mit dem Batteriebestand heute (von Hand übernommen, Quelle in job.yaml)
     man = JOB["inputs"]["manual"]["batterien_de"]
@@ -1224,6 +1464,10 @@ def main() -> None:
             " Netz innerhalb der Länder als Kupferplatte, keine Übertragungsverluste",
             "Last wie 2025 (keine zusätzliche Elektrifizierung)",
         ],
+        "teil4_gaszufluss_gw": {
+            "2025": round(erg4["zufluss_gw_2025"], 3),
+            "okt_nov_2026": round(erg4["zufluss_gw_okt_nov_2026"], 3),
+        },
         "solver": "HiGHS (highspy), Innere-Punkte-Verfahren ohne Crossover",
     }
     (tab / "lauf.json").write_text(json.dumps(info, indent=1, ensure_ascii=False) + "\n")
