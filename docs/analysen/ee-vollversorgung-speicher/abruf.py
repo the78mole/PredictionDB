@@ -16,6 +16,8 @@ Aufruf aus dem Repository-Wurzelverzeichnis::
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import time
 import urllib.request
 from pathlib import Path
@@ -71,7 +73,10 @@ def main() -> None:
         if datei.exists() and datei.stat().st_size > 0:
             continue
         inhalt = hole(url)
-        datei.write_bytes(inhalt)
+        json.loads(inhalt)  # nur vollständiges JSON in den Cache
+        tmp = datei.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_bytes(inhalt)
+        tmp.replace(datei)
         print(name, len(inhalt), flush=True)
 
 

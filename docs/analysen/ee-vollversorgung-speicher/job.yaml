@@ -15,7 +15,13 @@ inputs:
     laender: [de, at, be, ch, cz, dk, fr, nl, "no", pl, se]   # "no" in Anführungszeichen, sonst liest YAML false
     jahr: 2025                 # letztes vollständiges Kalenderjahr, Ortszeit Europe/Berlin
     wetterjahre_de: [2021, 2022, 2023, 2024, 2025]
-  aufloesung: 1h               # 15-min-Werte werden zu Stundenmitteln
+  manual:                      # von Hand übernommen, nur zum Vergleich im README
+    batterien_de:
+      leistung_gw: 20.7
+      energie_gwh: 34.1
+      stand: 2026-10-28
+      quelle: ../batteriespeicher-preiswirkung/README.md (Marktstammdatenregister)
+  aufloesung: 1h               # 15-min-Werte werden zu Stundenmitteln, Lücken bis 6 h linear
 method:
   variabel: [Solar, Wind onshore, Wind offshore]          # wird mit dem Faktor f skaliert
   fest_erneuerbar:             # Ist-Profil 2025, nicht skaliert
@@ -57,8 +63,8 @@ method:
     varianten:
       kupferplatte: unbegrenzter Austausch innerhalb des Gebiets
       kuppelleistung: je Grenze und Richtung höchster Stundenwert des kommerziellen Austauschs 2025
-      wasser_flexibel: Speicherwasser darf im Monat verschoben werden (Monatsenergie wie 2025,
-        Leistung bis zum Höchstwert 2025)
+      wasser_flexibel: Speicherwasser darf im Monat verschoben werden (Monatsenergie wie 2025
+        muss erzeugt werden, Leistung bis zum Höchstwert 2025)
       kernkraft: Kernkraft der Nachbarn bleibt mit Ist-Profil 2025 (DE ohne)
     speicher_je_land: 168 h x mittlere Last des Landes
     verfahren: lineares Programm (HiGHS, Innere-Punkte-Verfahren), stündlich, ganzes Jahr
@@ -81,7 +87,7 @@ method:
 outputs:
   tables: [laender_2025, teil1_varianten, teil1_speicherdauer, teil1_mix, teil1_wetterjahre,
            teil2_varianten, teil2_faktoren_je_land, teil2_grenzen, teil3_zusammenfassung,
-           teil3_tage, teil3_detailwochen]
+           teil3_tage, teil3_detailwochen, vergleich_batterien]
   figures: [speicherdauer, mix, ladestand, faktoren_je_land, wochenbilanz, teil3_okt_nov,
             teil3_woche_1, teil3_woche_2]
 schedule: once

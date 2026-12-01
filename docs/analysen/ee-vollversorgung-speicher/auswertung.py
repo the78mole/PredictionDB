@@ -54,6 +54,8 @@ _I = JOB["inputs"]["energy_charts"]
 LAENDER: list[str] = list(_I["laender"])
 JAHR = int(_I["jahr"])
 WETTERJAHRE: list[int] = [int(j) for j in _I["wetterjahre_de"]]
+JAHR_START = pd.Timestamp(f"{JAHR}-01-01", tz=TZ).tz_convert("UTC")
+JAHR_ENDE = pd.Timestamp(f"{JAHR + 1}-01-01", tz=TZ).tz_convert("UTC")
 VARIABEL: list[str] = list(_M["variabel"])
 FEST: list[str] = list(_M["fest_erneuerbar"])
 DAUER_H = float(_M["speicher"]["dauer_h"])
@@ -120,7 +122,8 @@ def lade_public_power(cache: Path, land: str, jahr: int) -> pd.DataFrame:
             n = int(std[spalte].isna().sum())
             if n:
                 FEHLEND[f"{land}_{jahr}_{spalte}"] = n
-            std[spalte] = std[spalte].interpolate(limit_direction="both")
+            # nur kurze Lücken füllen (bis 6 h), längere bleiben leer und zählen als 0
+            std[spalte] = std[spalte].interpolate(limit=6, limit_direction="both")
     return std
 
 
@@ -132,15 +135,26 @@ def spalte(df: pd.DataFrame, namen: list[str]) -> np.ndarray:
     return werte
 
 
+def _reihen_kapazitaet(d: dict[str, Any]) -> list[dict[str, Any]]:
+    """Reihen für Wind und PV aus /installed_power; PV bevorzugt AC, sonst DC (z. B. CH)."""
+    nach_name = {p["name"]: p for p in d["production_types"]}
+    aus = []
+    for name in VARIABEL:
+        kandidaten = ["Solar AC", "Solar DC", "Solar"] if name == "Solar" else [name]
+        for k in kandidaten:
+            if k in nach_name and any(v is not None for v in nach_name[k]["data"]):
+                aus.append({"name": name, "data": nach_name[k]["data"]})
+                break
+    return aus
+
+
 def kapazitaet(cache: Path, land: str, jahr: int) -> dict[str, float]:
     """Mittlere installierte Leistung im Jahr (Mittel aus Ende Vorjahr und Ende Jahr), GW."""
     d = json.loads((cache / "ec" / f"installed_power_{land}.json").read_text())
     zeiten = [str(t) for t in d["time"]]
     aus: dict[str, float] = {}
-    for p in d["production_types"]:
-        name = "Solar" if p["name"] in ("Solar AC", "Solar") else p["name"]
-        if name not in VARIABEL or name in aus:
-            continue
+    for p in _reihen_kapazitaet(d):
+        name = p["name"]
         werte = []
         for j in (jahr - 1, jahr):
             if str(j) in zeiten:
@@ -155,10 +169,8 @@ def kapazitaet_heute(cache: Path, land: str) -> dict[str, float]:
     """Letzter vorhandener Jahreswert der installierten Leistung (Stand heute), GW."""
     d = json.loads((cache / "ec" / f"installed_power_{land}.json").read_text())
     aus: dict[str, float] = {}
-    for p in d["production_types"]:
-        name = "Solar" if p["name"] in ("Solar AC", "Solar") else p["name"]
-        if name not in VARIABEL or name in aus:
-            continue
+    for p in _reihen_kapazitaet(d):
+        name = p["name"]
         werte = [float(v) for v in p["data"] if v is not None]
         aus[name] = werte[-1] if werte else 0.0
     return aus
@@ -176,6 +188,7 @@ def grenzen(cache: Path) -> pd.DataFrame:
                 continue
             s = pd.Series([np.nan if v is None else v for v in c["data"]], index=idx, dtype=float)
             s = s.resample("1h").mean()
+            s = s[(s.index >= JAHR_START) & (s.index < JAHR_ENDE)]
             # positiv = Import nach ``land``
             imp, exp = float(s.max()), float(-s.min())
             for (a, b), wert in (((nach, land), imp), ((land, nach), exp)):
@@ -191,6 +204,8 @@ class Land:
         self.land = land
         df = lade_public_power(cache, land, jahr)
         self.index = df.index
+        if df["Load"].isna().any():
+            raise ValueError(f"{land} {jahr}: Last hat Lücken über 6 h")
         self.last = df["Load"].clip(lower=0.0).to_numpy()
         self.solar = spalte(df, ["Solar"])
         self.wind = spalte(df, ["Wind onshore", "Wind offshore"])
@@ -258,6 +273,16 @@ def simuliere(ueberschuss: np.ndarray, e: float, eta: float, spur: bool = False)
         _, ende = _durchlauf(u, start, e, w)
         # Jahresende unter dem Start: zyklisch nicht haltbar, Fehlbetrag als Defizit zählen
         defizit = max(start - ende - 2e-5 * e, 0.0)
+        if spur and defizit == 0.0 and ende > start:
+            # für Verlauf und Kennzahlen den zyklischen Startwert (Ende = Start) suchen
+            lo, hi = start, e
+            while hi - lo > 1e-5 * e:
+                mid = 0.5 * (lo + hi)
+                if _durchlauf(u, mid, e, w)[1] >= mid:
+                    lo = mid
+                else:
+                    hi = mid
+            start = lo
     aus: dict[str, Any] = {"defizit": defizit, "soc_start": start}
     if spur:
         soc = start
@@ -446,8 +471,10 @@ def lp_netz(
                 rows.append(np.full(int(maske.sum()), r))
                 cols.append(off[("h", k)] + t[maske])
                 vals.append(np.ones(int(maske.sum())))
-                rlo.append(np.array([-np.inf]))
-                rhi.append(np.array([float(kd["sw"][maske].sum())]))
+                # Monatsenergie wie 2025 muss erzeugt werden (zählt so auch in der Jahresbilanz)
+                monatsenergie = float(kd["sw"][maske].sum())
+                rlo.append(np.array([monatsenergie]))
+                rhi.append(np.array([monatsenergie]))
                 r += 1
     if je_land:  # bilanzielle Selbstversorgung je Land
         for x in laender:
@@ -492,7 +519,7 @@ def lp_netz(
     h.run()
     status = h.modelStatusToString(h.getModelStatus())
     if status != "Optimal":
-        return {"faktor": math.inf, "status": status, "sekunden": round(time.time() - t0, 1)}
+        raise RuntimeError(f"HiGHS: {status} (je_land={je_land}, kanten={kanten is not None})")
     loesung = h.getSolution()
     xv = np.asarray(loesung.col_value)
     zeilen_wert = np.asarray(loesung.row_value)
@@ -572,7 +599,7 @@ def lade_okt_nov(cache: Path) -> pd.DataFrame:
             n = int(df[sp].isna().sum())
             if n:
                 FEHLEND[f"de_2026_okt_nov_{sp}"] = n
-            df[sp] = df[sp].interpolate(limit_direction="both").clip(lower=0.0)
+            df[sp] = df[sp].interpolate(limit=24, limit_direction="both").clip(lower=0.0)
         else:
             df[sp] = 0.0
     return df
@@ -770,6 +797,8 @@ def teil3(cache: Path, de: Land, f: float, tab: Path, gra: Path) -> dict[str, An
         b = a + pd.Timedelta(days=7)
         m = (ortszeit >= a) & (ortszeit < b)
         sub = {k: v[m] for k, v in plan.items()}
+        i0 = int(np.argmax(m))  # Ladestand vor der ersten Viertelstunde der Woche
+        soc_vorher = float(plan["soc"][i0 - 1]) if i0 > 0 else start
         wz.append({
             "nr": nr, "von": a.strftime("%Y-%m-%d"),
             "bis": (b - pd.Timedelta("1D")).strftime("%Y-%m-%d"),
@@ -778,7 +807,7 @@ def teil3(cache: Path, de: Land, f: float, tab: Path, gra: Path) -> dict[str, An
                 float(roh.loc[m, list(EC_QUELLE.values())].sum().sum()) * dt_h / 1000, 2),
             "last_twh": round(float(out.loc[m, "last"].sum()) * dt_h / 1000, 2),
             "deckung_ee_anteil": round(wert / (float(out.loc[m, "last"].sum()) * dt_h), 3),
-            "ladestand_anfang_anteil": round(float(sub["soc"][0] + 0) / e, 3),
+            "ladestand_anfang_anteil": round(soc_vorher / e, 3),
             "ladestand_ende_anteil": round(float(sub["soc"][-1]) / e, 3),
             "ladestand_min_anteil": round(float(sub["soc"].min()) / e, 3),
             "entladen_twh": round(float(sub["entladen"].sum()) * dt_h / 1000, 2),
@@ -883,6 +912,15 @@ def main() -> None:
     # ---- Teil 3: Oktober und November 2026 mit dem Park aus Teil 1
     erg3 = teil3(args.cache, de, f_basis, tab, gra)
 
+    # ---- Vergleich mit dem Batteriebestand heute (von Hand übernommen, Quelle in job.yaml)
+    man = JOB["inputs"]["manual"]["batterien_de"]
+    pd.DataFrame([{
+        "groesse": "batteriebestand_de", "leistung_gw": float(man["leistung_gw"]),
+        "energie_gwh": float(man["energie_gwh"]), "stand": str(man["stand"]),
+        "speicher_szenario_gwh": round(e_de, 0),
+        "verhaeltnis_energie": round(e_de / float(man["energie_gwh"]), 0),
+    }]).to_csv(tab / "vergleich_batterien.csv", index=False)  # fmt: skip
+
     # ---- Speicherdauer (DE und Kupferplatte)
     reg_var: np.ndarray = np.sum([x.variabel for x in laender], axis=0)
     reg_fest: np.ndarray = np.sum([x.fest for x in laender], axis=0)
@@ -896,6 +934,8 @@ def main() -> None:
             sd.append({
                 "wirkungsgrad": eta,
                 "dauer_h": "unbegrenzt" if math.isinf(dauer) else int(dauer),
+                "energie_de_twh": round(dauer * float(de.last.mean()) / 1000, 1)
+                if math.isfinite(dauer) else "unbegrenzt",
                 "faktor_de": round(f_de, 3),
                 "faktor_kupferplatte": round(f_re, 3),
             })  # fmt: skip
@@ -1175,8 +1215,8 @@ def main() -> None:
         "fehlende_stundenwerte_interpoliert": FEHLEND,
         "eingangsdateien_sha256": {p.name: sha256(p) for p in eingaben},
         "annahmen": [
-            "Wind und PV jedes Landes linear mit f skaliert (gleiches Profil wie 2025, inklusive"
-            " der 2025 schon abgeregelten Mengen)",
+            "Wind und PV jedes Landes linear mit f skaliert (gleiches Profil wie 2025; die 2025"
+            " schon abgeregelten Mengen fehlen in den Profilen)",
             "Biomasse, Lauf- und Speicherwasser, Geothermie mit Ist-Profil 2025",
             "Speicherleistung unbegrenzt, Verluste nur über den Wirkungsgrad",
             "Kein Austausch mit Ländern außerhalb des Gebiets (IT, ES, GB, ...)",
