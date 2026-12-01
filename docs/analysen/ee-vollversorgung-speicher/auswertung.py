@@ -18,7 +18,8 @@ Aufruf aus dem Repository-Wurzelverzeichnis::
 
     uv run --no-project python -I docs/analysen/ee-vollversorgung-speicher/abruf.py --cache /tmp/eev
     uv run --no-project --with pandas --with numpy --with scipy --with highspy \\
-        --with matplotlib --with pyyaml python docs/analysen/ee-vollversorgung-speicher/auswertung.py --cache /tmp/eev
+        --with matplotlib --with pyyaml \\
+        python docs/analysen/ee-vollversorgung-speicher/auswertung.py --cache /tmp/eev
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ import json
 import math
 import subprocess
 import time
+from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -317,6 +319,12 @@ def kennzahlen(
         "abregelung_twh": round(float(s["abregelung"].sum()) / 1000, 1),
         "abregelung_anteil_wind_pv": round(float(s["abregelung"].sum()) / erz_var, 3),
         "verluste_twh": round(float(s["laden"].sum() - s["entladen"].sum()) / 1000, 1),
+        "ueberschuss_twh": round(
+            float(s["abregelung"].sum() + s["laden"].sum() - s["entladen"].sum()) / 1000, 1
+        ),
+        "ueberschuss_anteil_wind_pv": round(
+            float(s["abregelung"].sum() + s["laden"].sum() - s["entladen"].sum()) / erz_var, 3
+        ),
         "lade_gw_max": round(float(s["laden"].max()), 1),
         "entlade_gw_max": round(float(s["entladen"].max()), 1),
         "vollzyklen": round(float(s["entladen"].sum()) / e, 1),
@@ -389,6 +397,7 @@ def lp_netz(
     rhi: list[np.ndarray] = []
     r = 0
     t = np.arange(T)
+    bilanz: list[tuple[int, int]] = []  # (erste Zeile, Anzahl) der Bilanzzeilen je Knoten
     for k, kd in enumerate(knoten):
         e = dauer_h * float(np.mean(kd["last"]))
         fest = kd["fest_ohne_sw"] + (kd["kern"] if kern else 0)
@@ -416,6 +425,7 @@ def lp_netz(
                 rows.append(z)
                 cols.append(off[("x", j)] + t)
                 vals.append(-np.ones(T))
+        bilanz.append((r, T))
         rlo.append(kd["last"] - fest)
         rhi.append(np.full(T, np.inf))
         r += T
@@ -463,6 +473,7 @@ def lp_netz(
     h.setOptionValue("output_flag", False)
     h.setOptionValue("solver", "ipm")
     h.setOptionValue("run_crossover", "off")
+    h.setOptionValue("threads", 1)
     lp = highspy.HighsLp()
     lp.num_col_ = n
     lp.num_row_ = r
@@ -482,7 +493,15 @@ def lp_netz(
     status = h.modelStatusToString(h.getModelStatus())
     if status != "Optimal":
         return {"faktor": math.inf, "status": status, "sekunden": round(time.time() - t0, 1)}
-    xv = np.asarray(h.getSolution().col_value)
+    loesung = h.getSolution()
+    xv = np.asarray(loesung.col_value)
+    zeilen_wert = np.asarray(loesung.row_value)
+    untergrenze = np.concatenate(rlo)
+    # Überschuss in den Bilanzzeilen = nicht nutzbare Erzeugung (Abregelung)
+    abregelung = sum(
+        float(np.clip(zeilen_wert[a : a + m] - untergrenze[a : a + m], 0, None).sum())
+        for a, m in bilanz
+    )
     aus: dict[str, Any] = {
         "faktor": float(xv[0]),
         "faktoren": {x.land: float(xv[fi[x.land]]) for x in laender},
@@ -490,6 +509,7 @@ def lp_netz(
         "sekunden": round(time.time() - t0, 1),
         "variablen": n,
         "nebenbedingungen": r,
+        "abregelung_twh": abregelung / 1000,
     }
     lade = sum(xv[off[("ch", k)] : off[("ch", k)] + T] for k in range(len(knoten)))
     entl = sum(xv[off[("dis", k)] : off[("dis", k)] + T] for k in range(len(knoten)))
@@ -672,11 +692,24 @@ def main() -> None:
                    "faktor_de": round(f, 3), "de_wind_pv_gw": round(f * kap_de, 1),
                    "faktor_de_auf_park_heute": round(f * kap_de / kap_de_heute, 3)})  # fmt: skip
     ergebnisse_lp: dict[str, dict[str, Any]] = {}
-    for name, kn, flex, kern, je in TEIL2_LP:
-        r = lp_netz(laender, kanten if kn else None, ETA, DAUER_H, flex, kern, je)
-        ergebnisse_lp[name] = r
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        auftraege = {
+            name: pool.submit(
+                lp_netz, laender, kanten if kn else None, ETA, DAUER_H, flex, kern, je
+            )
+            for name, kn, flex, kern, je in TEIL2_LP
+        }
+        for name, fut in auftraege.items():
+            ergebnisse_lp[name] = fut.result()
+    for name, _, _, _, je in TEIL2_LP:
+        r = ergebnisse_lp[name]
         print(name, {k: v for k, v in r.items() if k not in ("fluss", "soc")}, flush=True)
         f_de = r.get("faktoren", {}).get("de", math.inf)
+        ueb = (
+            r.get("abregelung_twh", math.nan)
+            + r.get("laden_twh", math.nan)
+            - r.get("entladen_twh", math.nan)
+        )
         kap_f = sum(
             r["faktoren"][x.land] * (x.kap.get("Solar", 0) + x.kap.get("Wind onshore", 0)
                                      + x.kap.get("Wind offshore", 0))
@@ -688,9 +721,10 @@ def main() -> None:
             "wind_pv_gw_installiert": round(kap_f, 1),
             "wind_pv_twh": round(r.get("wind_pv_twh", math.nan), 1),
             "last_twh": round(reg_last.sum() / 1000, 1), "speicher_twh": round(e_reg / 1000, 2),
-            "lade_gw_max": round(r.get("lade_gw_max", math.nan), 1),
-            "entlade_gw_max": round(r.get("entlade_gw_max", math.nan), 1),
-            "vollzyklen": round(r.get("entladen_twh", math.nan) * 1000 / e_reg, 1),
+            "faktor_auf_park_heute": round(kap_f / kap_reg_heute, 3),
+            # Abregelung und Speicherverluste sind im LP gegeneinander austauschbar
+            "ueberschuss_twh": round(ueb, 1),
+            "ueberschuss_anteil_wind_pv": round(ueb / r.get("wind_pv_twh", math.nan), 3),
             "faktor_de": round(f_de, 3), "de_wind_pv_gw": round(f_de * kap_de, 1),
             "faktor_de_auf_park_heute": round(f_de * kap_de / kap_de_heute, 3),
             "sekunden": r.get("sekunden"),
@@ -779,7 +813,7 @@ def main() -> None:
 
     # 3 Ladestand
     s_de = simuliere(f_basis * de.variabel + de.fest - de.last, e_de, ETA, spur=True)
-    f_reg = float(df_t2.loc[df_t2.variante == "kupferplatte", "faktor"].iloc[0])
+    f_reg = float(df_t2.loc[df_t2.variante == "gemeinsam_kupferplatte", "faktor"].iloc[0])
     s_re = simuliere(f_reg * reg_var + reg_fest - reg_last, e_reg, ETA, spur=True)
     fig, ax = plt.subplots(figsize=(9, 4))
     ax.plot(zeit, 100 * s_de["soc"] / e_de, color=BLAU, lw=0.8,
@@ -795,7 +829,30 @@ def main() -> None:
     fig.savefig(gra / "ladestand.png", dpi=150)
     plt.close(fig)
 
-    # 4 Wochenbilanz DE
+    # 4 Faktoren je Land (Teil 2, je Land)
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    reihen = [
+        ("bilanz_untergrenze", "Untergrenze: Jahreserzeugung = Jahresverbrauch", FARBE["grau"]),
+        (HAUPT, "Netz mit Kuppelleistungen, Speicherwasser flexibel", BLAU),
+        ("je_land_kuppelleistung_wasser_flexibel_kernkraft", "dazu Kernkraft der Nachbarn", ROT),
+    ]
+    breite = 0.27
+    for i, (sp, lab, farbe) in enumerate(reihen):
+        ax.bar(np.arange(len(fj)) + (i - 1) * breite, fj[sp].astype(float), breite,
+               label=lab, color=farbe)  # fmt: skip
+    ax.axhline(f_basis, color=BLAU, ls=":", lw=1)
+    ax.annotate(f"DE allein {f_basis:.2f}", (len(fj) - 0.5, f_basis), xytext=(0, 3),
+                textcoords="offset points", ha="right", fontsize=8, color=BLAU)  # fmt: skip
+    ax.set_xticks(range(len(fj)), [NAME[x] for x in fj.index], rotation=30, ha="right")
+    ax.set_ylabel("Faktor auf Wind + PV 2025 des Landes")
+    ax.set_title("Teil 2: nötiger Zubau je Land bei gemeinsamer Versorgung")
+    ax.grid(alpha=0.3, axis="y")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(gra / "faktoren_je_land.png", dpi=150)
+    plt.close(fig)
+
+    # 5 Wochenbilanz DE
     wo = pd.DataFrame(
         {"last": de.last, "ee_ist": de.variabel + de.fest,
          "ee_f": f_basis * de.variabel + de.fest},

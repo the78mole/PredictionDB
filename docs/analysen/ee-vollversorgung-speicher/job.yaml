@@ -66,5 +66,5 @@ method:
 outputs:
   tables: [laender_2025, teil1_varianten, teil1_speicherdauer, teil1_mix, teil1_wetterjahre,
            teil2_varianten, teil2_faktoren_je_land, teil2_grenzen]
-  figures: [speicherdauer, mix, ladestand, wochenbilanz]
+  figures: [speicherdauer, mix, ladestand, faktoren_je_land, wochenbilanz]
 schedule: once
