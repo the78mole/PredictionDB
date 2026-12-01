@@ -171,9 +171,9 @@ def rechne() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     wp = pd.DataFrame(w)
     wp["eur_kg_h2"] = (wp.eur_mwh_h2 * H2_KWH_KG / 1000).round(2)
 
-    info = {"ee_bestand_twh": {k: round(v, 1) for k, v in best.items()},
-            "fossil_referenz_strom_twh": round(fossil_ref, 1),
-            "pkw_brennstoff_voll_twh": round(float(me["pkw_km"]) * me["pkw_kwh_km"] / 1e9, 1)}  # fmt: skip
+    info = {"ee_bestand_twh": {k: round(float(v), 1) for k, v in best.items()},
+            "fossil_referenz_strom_twh": round(float(fossil_ref), 1),
+            "pkw_brennstoff_voll_twh": round(float(pkw_brennstoff[-1]), 1)}  # fmt: skip
     return d, s, wp, info
 
 
