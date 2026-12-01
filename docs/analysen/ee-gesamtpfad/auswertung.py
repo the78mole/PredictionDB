@@ -83,8 +83,9 @@ def annahmen_stuetzjahr(fall: Any, jahr: int, k: dict[str, float],
     fos = MAN["fossil_bestand"]
     f_eur = _je_jahr(fos["grenzkosten_eur_mwh"])[jahr]
     gas = fall.zufluss / ap.ETA_BHKW
+    wert = float(_je_jahr(MAN["wasserstoff_wert_eur_mwh"])[jahr])
     return modell.Annahmen(
-        kosten=k, wert_h2=float(MAN["strafkosten_eur_mwh"]["wasserstoff"]), h2_absatz_max_gw=h2,
+        kosten=k, wert_h2=wert, h2_absatz_max_gw=h2,
         untergrenze=dict(unter), obergrenze=dict(ap.OBERGRENZE),
         ungedeckt_eur_mwh=float(MAN["strafkosten_eur_mwh"]["strom"]),
         aus=("h2_gt", "h2_gud"),

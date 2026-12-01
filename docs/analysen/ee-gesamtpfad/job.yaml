@@ -43,7 +43,10 @@ inputs:
     diskontsatz_real: 0.03     # zwischen den Stützjahren
     strafkosten_eur_mwh:       # Annahmen, damit das LP immer lösbar ist; Fehlmengen werden ausgewiesen
       strom: 10000             # ungedeckte Last (Größenordnung Wert der Versorgungssicherheit)
-      wasserstoff: 1000        # Wert je MWh H2 bis zum Ziel, weit über Importpreisen
+    wasserstoff_wert_eur_mwh:  # Wert je MWh H2 bis zum Ziel
+      # bis 2040 Marktwert wie ../ee-ausbaupfad (sonst liefe die Elektrolyse mit fossilem Strom),
+      # ab 2045 Strafwert weit über Importpreisen, damit die Inlandsversorgung Vorrang hat
+      {2030: 120, 2035: 120, 2040: 120, 2045: 1000, 2050: 1000}
 method:
   stuetzjahre: [2030, 2035, 2040, 2045, 2050]
   jahre_je_stuetzjahr: {2030: 4, 2035: 5, 2040: 5, 2045: 5, 2050: 5}
