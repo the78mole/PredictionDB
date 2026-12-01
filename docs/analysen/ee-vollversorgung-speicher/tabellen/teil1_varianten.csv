@@ -1,0 +1,6 @@
+variante,wirkungsgrad,faktor,wind_pv_gw_installiert,faktor_auf_park_heute,wind_pv_twh,last_twh,speicher_twh,abregelung_twh,abregelung_anteil_wind_pv,verluste_twh,ueberschuss_twh,ueberschuss_anteil_wind_pv,lade_gw_max,entlade_gw_max,vollzyklen,ladestand_min_anteil
+basis_eta_0.75,0.75,2.765,485.4,2.358,556.5,465.8,8.93,121.3,0.218,22.4,143.7,0.258,106.7,57.2,7.5,0.001
+basis_eta_0.86,0.86,2.661,467.1,2.269,535.7,465.8,8.93,111.3,0.208,11.5,122.8,0.229,100.7,57.3,7.9,0.003
+basis_eta_0.95,0.95,2.589,454.5,2.208,521.2,465.8,8.93,104.5,0.2,3.9,108.3,0.208,96.6,57.4,8.2,0.003
+nur_wind,0.86,3.326,250.7,2.979,436.3,465.8,8.93,81.8,0.187,11.8,93.6,0.214,100.2,56.7,8.1,0.002
+nur_pv,0.86,15.221,1524.8,12.53,1067.3,465.8,8.93,764.5,0.716,21.1,785.6,0.736,470.1,59.9,14.5,0.001

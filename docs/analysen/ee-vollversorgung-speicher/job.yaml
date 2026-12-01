@@ -1,0 +1,108 @@
+# Auftrag nach docs/ARCHITEKTUR.md 7.9; ausgeführt von auswertung.py im selben Ordner
+id: ee-vollversorgung-speicher
+title: Erneuerbaren-Zubau für Vollversorgung mit einer Woche Batteriespeicher
+question: >
+  Wie viel Erneuerbare müsste ich zubauen (als Faktor zu jetzt), damit ich mit Batterien und
+  einer 1-wöchigen Speicherdauer Deutschland komplett versorgen kann? Daten des letzten Jahres.
+  Und wie viel wäre noch nötig, wenn die europäischen Nachbarländer in die Versorgung einbezogen
+  werden können?
+requested_by: Maulwurf
+kind: custom                   # Bilanzsimulation Stunde für Stunde, kleinster Skalierungsfaktor
+inputs:
+  energy_charts:               # Fraunhofer ISE, CC BY 4.0 (Upstream SMARD bzw. ENTSO-E)
+    endpoints: [public_power, cbet, installed_power]
+    teil3: public_power DE 2026-10-01 bis 2026-11-30, Viertelstunden
+    laender: [de, at, be, ch, cz, dk, fr, nl, "no", pl, se]   # "no" in Anführungszeichen, sonst liest YAML false
+    jahr: 2025                 # letztes vollständiges Kalenderjahr, Ortszeit Europe/Berlin
+    wetterjahre_de: [2021, 2022, 2023, 2024, 2025]
+  manual:                      # von Hand übernommen, nur zum Vergleich im README
+    batterien_de:
+      leistung_gw: 20.7
+      energie_gwh: 34.1
+      stand: 2026-10-28
+      quelle: ../batteriespeicher-preiswirkung/README.md (Marktstammdatenregister)
+  aufloesung: 1h               # 15-min-Werte werden zu Stundenmitteln, Lücken bis 6 h linear
+method:
+  variabel: [Solar, Wind onshore, Wind offshore]          # wird mit dem Faktor f skaliert
+  fest_erneuerbar:             # Ist-Profil 2025, nicht skaliert
+    - Biomass
+    - Hydro Run-of-River
+    - Hydro water reservoir
+    - Geothermal
+    - Other renewables
+  nicht_verfuegbar:            # fällt weg: fossil, Kernkraft (Ausnahme Variante kernkraft), Müll,
+                               # Pumpspeicher und Bestandsbatterien (gehen im Speicher auf)
+    - Fossil *
+    - Nuclear
+    - Waste
+    - Others
+    - Hydro pumped storage
+    - Battery
+  speicher:
+    dauer_h: 168               # Energie = 168 h x mittlere Last des versorgten Gebiets
+    wirkungsgrad: 0.86         # Netz zu Netz, je Richtung Wurzel daraus
+    leistung: unbegrenzt       # benötigte Lade-/Entladeleistung wird ausgegeben
+    zyklisch: true             # Ladestand am Jahresende = Jahresanfang
+  kriterium: keine Stunde mit ungedeckter Last
+  sensitivitaet:
+    wirkungsgrad: [0.75, 0.86, 0.95]
+    dauer_h: [24, 72, 168, 336, 720, 2160, unbegrenzt]
+    mix:                       # Windfaktor fest, kleinster PV-Faktor gesucht
+      wind_faktor: [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8]
+  teil1:                       # Deutschland allein, ohne Außenhandel
+    verfahren: Greedy-Speicher + Bisektion (exakt bei unbegrenzter Leistung und einem Speicher)
+  teil2:                       # Deutschland und zehn Nachbarländer gemeinsam
+    gebiet: [de, at, be, ch, cz, dk, fr, nl, "no", pl, se]   # LU in DE-LU nicht getrennt geführt
+    faktor:
+      gemeinsam: Wind und PV jedes Landes mit demselben Faktor f, Ziel min f
+      je_land: >-
+        eigener Faktor je Land (mindestens 1), jedes Land erzeugt im Jahr mindestens seinen
+        eigenen Verbrauch (bilanzielle Selbstversorgung), Ziel min Wind- + PV-Energie im Gebiet;
+        Antwort auf Teil 2 ist der Faktor für DE
+    hauptvariante: je_land_kuppelleistung_wasser_flexibel
+    varianten:
+      kupferplatte: unbegrenzter Austausch innerhalb des Gebiets
+      kuppelleistung: je Grenze und Richtung höchster Stundenwert des kommerziellen Austauschs 2025
+      wasser_flexibel: Speicherwasser darf im Monat verschoben werden (Monatsenergie wie 2025
+        muss erzeugt werden, Leistung bis zum Höchstwert 2025)
+      kernkraft: Kernkraft der Nachbarn bleibt mit Ist-Profil 2025 (DE ohne)
+    speicher_je_land: 168 h x mittlere Last des Landes
+    verfahren: lineares Programm (HiGHS, Innere-Punkte-Verfahren), stündlich, ganzes Jahr
+  teil3:                       # Nachtrag 01.12.2026 auf Rückfrage
+    frage: >
+      Oktober und November 2026 mit ausschließlich erneuerbaren Quellen, 8,9 TWh Speicher, 86 %
+      Wirkungsgrad, mit Speicherleistung und Füllstand, Diagramm im Stil von Energy-Charts,
+      Wochen mit extrem niedriger EE-Erzeugung als Detaildiagramm
+    datei: public_power_de_2026_okt_nov   # Energy-Charts /public_power DE, Viertelstunden
+    von: 2026-10-01            # Ortszeit
+    bis_exklusiv: 2026-12-01
+    park: Faktor aus Teil 1 (Wirkungsgrad 86 %) x mittlere Leistung 2025 je Technik; die
+      Erzeugung 2026 wird je Technik mit diesem Park / Leistung heute skaliert
+    speicher: wie Teil 1 (168 h x mittlere Last 2025 = 8,9 TWh), Leistung unbegrenzt
+    ladestand_start: 1.0       # in Teil 1 ist der Speicher Ende September voll
+    austausch: keiner
+    detailwochen: 2            # 7-Tage-Fenster ab Mitternacht mit der geringsten EE-Erzeugung
+  teil4:                       # Nachtrag 01.12.2026 auf Rückfrage
+    frage: >
+      Verschiebungsfähigkeit von Biogasanlagen bei 2,5-fachem Überbau (Leistung) und einem
+      Biogasspeicher für 2 Tage
+    ueberbau: 2.5              # Leistung = 2,5 x mittlere Biomasse-Erzeugung
+    gasspeicher_h: 48          # Gasspeicher = 48 h x mittlere Erzeugung
+    gaszufluss: konstant, mittlere Biomasse-Erzeugung des Zeitraums (ganze Kategorie Biomasse)
+    varianten:                 # Jahr 2025, Deutschland allein, kleinstes f (LP, zyklisch)
+      - {ueberbau: 1, gasspeicher_h: 0}      # Kontrolle: entspricht Teil 1
+      - {ueberbau: 2.5, gasspeicher_h: 48}   # Auftrag
+      - {ueberbau: 2.5, gasspeicher_h: 168}
+      - {ueberbau: 4, gasspeicher_h: 48}
+    okt_nov_2026: Fahrplan als LP (Ziel kleinste ungedeckte Energie), Start Batterie und
+      Gasspeicher voll, Park aus Teil 1 und aus Teil 4
+  metrics: [faktor_f, installierte_leistung_gw, abregelung_anteil, lade_gw_max, entlade_gw_max,
+            vollzyklen]
+outputs:
+  tables: [laender_2025, teil1_varianten, teil1_speicherdauer, teil1_mix, teil1_wetterjahre,
+           teil2_varianten, teil2_faktoren_je_land, teil2_grenzen, teil3_zusammenfassung,
+           teil3_tage, teil3_detailwochen, vergleich_batterien, teil4_jahr,
+           teil4_okt_nov]
+  figures: [speicherdauer, mix, ladestand, faktoren_je_land, wochenbilanz, teil3_okt_nov,
+            teil3_woche_1, teil3_woche_2, teil4_okt_nov, teil4_woche_1]
+schedule: once

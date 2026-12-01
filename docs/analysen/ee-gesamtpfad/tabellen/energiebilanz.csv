@@ -1,0 +1,6 @@
+jahr,wind_twh,pv_twh,wasser_rest_biomasse_twh,bhkw_twh,rsoc_strom_twh,fossil_twh,batterie_entladen_twh,last_ohne_e_autos_twh,e_autos_twh,batterie_laden_twh,elektrolyse_twh,strom_zu_methan_twh,prozesswaerme_twh,abregelung_twh
+2030,188.2,169.2,26.6,26.3,0.0,171.8,0.0,509.3,28.2,0.0,0.0,0.0,43.3,1.3
+2035,290.8,274.2,26.6,13.1,25.6,88.0,36.1,552.8,56.5,41.9,0.0,2.3,96.6,4.3
+2040,375.5,379.2,26.6,0.0,51.7,47.7,83.7,596.3,84.8,97.4,52.3,6.4,125.1,2.1
+2045,511.6,484.2,26.6,10.1,40.7,0.0,80.8,639.8,113.0,94.0,283.4,23.6,0.1,0.0
+2050,511.6,589.2,26.6,1.2,46.8,0.0,78.1,639.8,113.0,90.8,409.3,0.6,0.0,0.0

@@ -1,0 +1,13 @@
+szenario,speicher_twh,groesse,bedarf,einheit,bezug,jahresmenge,jahre,anteil_reserven
+de,8.93,lithium,791921,t,Förderung 2025,290000,2.73,0.0214
+de,8.93,graphit,8770536,t,Förderung Naturgraphit 2025,1800000,4.87,0.0283
+de,8.93,soda,9326914,t,Produktion Soda 2025,71000000,0.13,0.0004
+de,8.93,zellen_li_ion,8930,GWh,Fertigungskapazität Li-Ion 2024,3000,3.0,
+de,8.93,zellen_li_ion,8930,GWh,Batterienachfrage 2024,1000,8.9,
+de,8.93,zellen_na_ion,8930,GWh,Fertigungskapazität Na-Ion 2025,70,127.6,
+verbund,33.58,lithium,2977907,t,Förderung 2025,290000,10.27,0.0805
+verbund,33.58,graphit,32980357,t,Förderung Naturgraphit 2025,1800000,18.32,0.1064
+verbund,33.58,soda,35072539,t,Produktion Soda 2025,71000000,0.49,0.0014
+verbund,33.58,zellen_li_ion,33580,GWh,Fertigungskapazität Li-Ion 2024,3000,11.2,
+verbund,33.58,zellen_li_ion,33580,GWh,Batterienachfrage 2024,1000,33.6,
+verbund,33.58,zellen_na_ion,33580,GWh,Fertigungskapazität Na-Ion 2025,70,479.7,

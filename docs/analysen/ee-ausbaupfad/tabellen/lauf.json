@@ -1,0 +1,99 @@
+{
+ "job": "ee-ausbaupfad",
+ "job_sha256": "8e089e98956105819d67b1da3fc76b0a1c4d1995ab86a899d9bf4de43dc9d3af",
+ "git_commit": "e8d38ef665e50b4f01422c83479e508f38387456",
+ "gestartet": "2026-12-01T09:53:55+00:00",
+ "beendet": "2026-12-01T12:39:03+00:00",
+ "zeitraum": {
+  "wetterjahre": [
+   2021,
+   2022,
+   2023,
+   2024,
+   2025
+  ],
+  "okt_nov_2026": "2026-10-01 bis 2026-11-30"
+ },
+ "umfang": {
+  "stunden_je_jahr": {
+   "2021": 8760,
+   "2022": 8760,
+   "2023": 8760,
+   "2024": 8784,
+   "2025": 8760
+  },
+  "lp_varianten": 7,
+  "lp_sensitivitaeten": 11,
+  "lp_pfad": 4
+ },
+ "kontrolle_speicher_gwh_faktor_2_661": 8913.1,
+ "kostensaetze_eur_kw_a": {
+  "pv": 48.64,
+  "wind_onshore": 123.84,
+  "wind_offshore": 234.57,
+  "batt_e": 5.27,
+  "batt_p": 9.58,
+  "elektrolyse": 105.47,
+  "h2_speicher": 0.05,
+  "waerme": 16.08,
+  "bhkw": 137.46,
+  "h2_gt": 63.82,
+  "h2_gud": 135.62,
+  "h2_absatz": 0.0
+ },
+ "bestand_ende_2026_gw": {
+  "pv": 121.7,
+  "wind_onshore": 72.5,
+  "wind_offshore": 11.7
+ },
+ "biomethan_zufluss_gw_2025": 3.0,
+ "leistung_2025_gw": {
+  "pv": 100.18,
+  "wind_onshore": 65.89,
+  "wind_offshore": 9.47
+ },
+ "fehlend_interpoliert": {
+  "de_2023_Nuclear": 6241,
+  "de_2026_okt_nov_Load": 3,
+  "de_2026_okt_nov_Hydro Run-of-River": 3,
+  "de_2026_okt_nov_Biomass": 3,
+  "de_2026_okt_nov_Geothermal": 3,
+  "de_2026_okt_nov_Hydro water reservoir": 3,
+  "de_2026_okt_nov_Wind offshore": 3,
+  "de_2026_okt_nov_Wind onshore": 3,
+  "de_2026_okt_nov_Solar": 3
+ },
+ "eingangsdateien_sha256": {
+  "public_power_de_2021.json": "918b530bcc17e03ac7e033723faba841d53dd8d2a46782ae096f8fbaa01908f1",
+  "public_power_de_2022.json": "baac734ac37133eae5a962ea1d03a31dc674efe6e03c2b6ac2ebda88b3eed6d4",
+  "public_power_de_2023.json": "37d9e7b563d5a698a29fb20000cfc85e791976ffb3db86d8d4fd164b0b6d49e8",
+  "public_power_de_2024.json": "817d03c5905decf303330c2982ab9c109a108794e15808c294f4acb456156226",
+  "public_power_de_2025.json": "8436d3801ef0ad2acaf6d091894920c82a984b4ff56547fd46ae09598a51aed1",
+  "public_power_de_2026_okt_nov.json": "5130841aacaf1d46b99699bd03938c78f1a61f2354c1ee60a072b5a143a66462",
+  "installed_power_de.json": "f861bf3e66fe3894c1a7df9ce46b2f8a702fc56b91f05470c544b7224613ff20"
+ },
+ "annahmen": [
+  "Faktor je Technik auf die mittlere Leistung 2025, Profile anderer Jahre je GW",
+  "Last wie im jeweiligen Wetterjahr; Variante elektrifiziert mit +174 TWh Wärmepumpen (Monatsprofil) und +113 TWh E-Autos (im Tag frei)",
+  "Kosten 2035 real, alle Anlagen mit Neubaukosten bewertet (Ersatz bis 2045)",
+  "Teil A: Speicherleistung unbegrenzt; Teil B/C: Batterieleistung mit Kosten",
+  "Keine Gaskraftwerke, keine Wasserstoff-Rückverstromung (Vorgabe Auftraggeber)",
+  "Biomethan: 73 % des Biomassestroms, konstanter Zufluss, Gasnetz ohne Grenze",
+  "Kein Austausch mit Nachbarländern, kein Netzengpass (Kupferplatte)",
+  "Vollständige Voraussicht über alle Stunden"
+ ],
+ "bedarf_py": {
+  "beendet": "2026-12-01T12:40:56+00:00",
+  "tabellen": [
+   "wasserstoff_stufen",
+   "co2_bilanz"
+  ],
+  "konstanten": {
+   "h2_kwh_kg": 33.33,
+   "ch4_kwh_kg": 13.9,
+   "co2_je_t_kerosin": 3.137,
+   "co2_je_t_h2_methanol": 7.277,
+   "kerosin_mt": 10.0
+  }
+ }
+}

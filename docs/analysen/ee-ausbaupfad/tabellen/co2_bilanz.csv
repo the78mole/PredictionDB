@@ -1,0 +1,10 @@
+posten,wert
+biogas_gas_twh,65.7
+co2_aus_biogas_mt,10.6
+co2_bedarf_kerosin_mt,31.4
+co2_bedarf_chemie_mt,65.5
+co2_bedarf_schiff_mt,7.6
+co2_bedarf_alles_mt,104.5
+co2_bedarf_import_50_mt,67.9
+deckung_kerosin_anteil,0.34
+deckung_import_50_anteil,0.16

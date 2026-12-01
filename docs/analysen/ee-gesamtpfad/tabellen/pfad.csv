@@ -1,0 +1,6 @@
+jahr,elektrifizierung,last_twh,h2_ziel_twh,h2_inland_twh,ungedeckt_twh,ungedeckt_gw_max,pv_gw,wind_onshore_gw,wind_offshore_gw,wind_pv_gw,zubau_pv_je_jahr,zubau_wind_onshore_je_jahr,zubau_wind_offshore_je_jahr,zubau_batt_e_je_jahr,zubau_elektrolyse_je_jahr,zubau_rsoc_je_jahr,batterie_twh,batterie_gw,elektrolyse_gw,elektrolyse_vlh,h2_speicher_twh,rsoc_gw,bhkw_gw,waerme_gw,fossil_twh,fossil_gw_max,abregelung_twh,jahreskosten_mrd_eur,davon_anlagen,davon_betrieb_erloese,davon_biomethan
+2030,0.25,537.6,30.0,0.0,0.0,0.0,241.7,97.8,11.7,351.2,30.0,6.33,0.0,0.0,0.0,0.0,0.0,0.0,0.0,,0.0,0.0,9.6,40.4,171.8,70.7,1.3,28.0,10.2,16.0,1.8
+2035,0.5,609.3,100.0,0.0,0.0,0.0,391.7,147.8,20.0,559.5,30.0,10.0,1.66,43.45,0.0,1.0,0.217,30.5,0.0,,0.0,5.0,9.6,50.0,88.0,73.6,4.3,35.8,28.9,5.1,1.8
+2040,0.75,681.1,220.0,35.6,0.0,0.0,541.7,157.8,45.0,744.5,30.0,1.99,5.0,71.86,1.94,2.0,0.577,66.9,9.7,5383.0,6.0,15.0,9.6,50.0,47.7,59.0,2.1,49.1,48.2,-0.8,1.8
+2045,1.0,752.8,388.0,192.7,0.0,0.0,691.7,200.0,70.0,961.7,30.0,8.44,5.0,300.0,20.0,3.0,2.077,85.4,109.7,2583.0,66.8,30.0,23.6,50.0,0.0,0.0,0.0,88.8,87.1,-0.0,1.8
+2050,1.0,752.8,388.0,278.3,0.0,0.0,841.7,200.0,70.0,1111.7,30.0,0.0,0.0,0.0,13.76,3.0,2.077,94.7,178.5,2293.0,92.0,45.0,23.6,50.0,0.0,0.0,0.0,103.8,102.0,0.0,1.8

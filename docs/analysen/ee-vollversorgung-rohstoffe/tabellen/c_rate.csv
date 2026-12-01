@@ -1,0 +1,4 @@
+fall,beschreibung,energie_gwh,lade_gw,entlade_gw,c_rate_laden,c_rate_entladen,volllaststunden_laden,volllaststunden_entladen,vollzyklen_jahr
+jahr_2025_de,"Jahr 2025, Deutschland allein",8930.0,100.7,57.3,0.0113,0.0064,88.7,155.8,7.9
+okt_nov_2026_de,"Oktober/November 2026, Deutschland",8930.0,93.9,55.9,0.0105,0.0063,95.1,159.7,
+batteriebestand_de_heute,Batteriebestand Deutschland heute,34.1,,20.7,,0.607,,1.6,

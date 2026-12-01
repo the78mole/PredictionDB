@@ -1,0 +1,5 @@
+park,faktor,gasspeicher_start_gwh,biogas_gw,gasspeicher_gwh,ungedeckt_twh,ungedeckt_gw_max,ladestand_min_anteil,ladestand_min_zeit,ladestand_ende_anteil,lade_gw_max,entlade_gw_max,biogas_gw_max,gasspeicher_leer_viertelstunden
+kontrolle_biomasse_ist,2.661,0.0,0.0,0.0,0.139,30.8,0.0,2026-11-12 06:30:00+01:00,0.364,102.2,55.9,0.0,0
+faktor_teil1,2.661,192.0,10.0,192.0,0.0,0.0,0.01,2026-11-12 17:15:00+01:00,0.377,102.4,54.5,10.0,996
+faktor_teil1_gasspeicher_start_leer,2.661,0.0,10.0,192.0,0.0,0.0,0.01,2026-11-12 17:15:00+01:00,0.377,104.1,54.5,10.0,936
+faktor_teil4,2.666,192.0,10.0,192.0,0.0,0.0,0.012,2026-11-12 17:15:00+01:00,0.385,103.9,54.5,10.0,876
