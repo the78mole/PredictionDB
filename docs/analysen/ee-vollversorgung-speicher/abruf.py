@@ -6,6 +6,7 @@ DE, ENTSO-E Transparency Platform für die Nachbarländer).
 - /public_power je Land für 2025, für DE zusätzlich 2021 bis 2024 (Wetterjahre)
 - /cbet (kommerzieller Außenhandel je Grenze) je Land für 2025
 - /installed_power jährlich je Land
+- /public_power DE für Oktober und November 2026 (Teil 3)
 
 Aufruf aus dem Repository-Wurzelverzeichnis::
 
@@ -61,6 +62,10 @@ def main() -> None:
         auftraege[f"installed_power_{land}"] = (
             f"{EC}/installed_power?country={land}&time_step=yearly"
         )
+    # Nachtrag (Teil 3): Oktober und November 2026 in Viertelstunden, Ortszeit
+    auftraege["public_power_de_2026_okt_nov"] = (
+        f"{EC}/public_power?country=de&start=2026-09-30T22:00Z&end=2026-11-30T23:00Z"
+    )
     for name, url in auftraege.items():
         datei = ziel / f"{name}.json"
         if datei.exists() and datei.stat().st_size > 0:

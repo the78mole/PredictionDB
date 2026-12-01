@@ -526,6 +526,278 @@ def lp_netz(
     return aus
 
 
+# --------------------------------------------------------------------------- Teil 3
+
+#: Farben angelehnt an Energy-Charts
+EC_FARBE = {
+    "Laufwasser": "#3a4ad1",
+    "Biomasse": "#3daf6a",
+    "Geothermie": "#5a4c9c",
+    "Speicherwasser": "#a9c4f5",
+    "Wind Offshore": "#9fb59a",
+    "Wind Onshore": "#d3e3cf",
+    "Solar": "#ffd88a",
+    "Batterie entladen": "#3f9fd8",
+    "Batterie laden": "#9fd0ee",
+    "Abregelung": "#e9e9e9",
+}
+EC_QUELLE = {
+    "Laufwasser": "Hydro Run-of-River",
+    "Biomasse": "Biomass",
+    "Geothermie": "Geothermal",
+    "Speicherwasser": "Hydro water reservoir",
+    "Wind Offshore": "Wind offshore",
+    "Wind Onshore": "Wind onshore",
+    "Solar": "Solar",
+}
+
+
+def lade_okt_nov(cache: Path) -> pd.DataFrame:
+    """Viertelstundenwerte DE in GW, 1.10. bis 30.11.2026 Ortszeit, Lücken linear gefüllt."""
+    t3 = _M["teil3"]
+    d = json.loads((cache / "ec" / f"{t3['datei']}.json").read_text())
+    idx = pd.to_datetime(np.asarray(d["unix_seconds"], dtype="int64"), unit="s", utc=True)
+    df = pd.DataFrame(
+        {p["name"]: np.asarray([np.nan if v is None else v for v in p["data"]], dtype=float)
+         for p in d["production_types"]},
+        index=idx,
+    )  # fmt: skip
+    df = df[~df.index.duplicated()].sort_index() / 1000.0
+    start = pd.Timestamp(str(t3["von"]), tz=TZ).tz_convert("UTC")
+    ende = pd.Timestamp(str(t3["bis_exklusiv"]), tz=TZ).tz_convert("UTC")
+    voll = pd.date_range(start, ende, freq="15min", inclusive="left")
+    df = df.reindex(voll)
+    for sp in ["Load", *EC_QUELLE.values()]:
+        if sp in df:
+            n = int(df[sp].isna().sum())
+            if n:
+                FEHLEND[f"de_2026_okt_nov_{sp}"] = n
+            df[sp] = df[sp].interpolate(limit_direction="both").clip(lower=0.0)
+        else:
+            df[sp] = 0.0
+    return df
+
+
+def speicher_fahrplan(
+    ueberschuss: np.ndarray, e: float, eta: float, dt_h: float, start: float
+) -> dict[str, np.ndarray]:
+    """Greedy-Speicher in Schritten von ``dt_h`` Stunden, Leistung unbegrenzt (GW, GWh)."""
+    w = math.sqrt(eta)
+    soc = start
+    n = len(ueberschuss)
+    socs, lade, entl, abr, fehl = (np.zeros(n) for _ in range(5))
+    for i, x in enumerate(ueberschuss.tolist()):
+        if x > 0:
+            neu = min(e, soc + x * w * dt_h)
+            lade[i] = (neu - soc) / w / dt_h
+            abr[i] = x - lade[i]
+        else:
+            bedarf = -x / w * dt_h
+            neu = max(soc - bedarf, 0.0)
+            entl[i] = (soc - neu) * w / dt_h
+            fehl[i] = -x - entl[i]
+        soc = neu
+        socs[i] = soc
+    return {"soc": socs, "laden": lade, "entladen": entl, "abregelung": abr, "fehlt": fehl}
+
+
+def ec_diagramm(
+    df: pd.DataFrame, plan: dict[str, np.ndarray], e: float, titel: str, unter: str, pfad: Path,
+    tick_tage: int,
+) -> None:  # fmt: skip
+    """Gestapelte Erzeugung, Batterie, Last und Füllstand im Stil von Energy-Charts."""
+    x = df.index.tz_convert(TZ).tz_localize(None)
+    fig, (ax, ax2) = plt.subplots(
+        2, 1, figsize=(13, 7.6), sharex=True, gridspec_kw={"height_ratios": [3, 1.1]}
+    )
+    for a in (ax, ax2):
+        a.set_facecolor("white")
+        a.grid(axis="y", color="#e5e5e5", lw=0.8)
+        a.grid(axis="x", visible=False)
+        for r in ("top", "right", "left"):
+            a.spines[r].set_visible(False)
+        a.tick_params(axis="y", length=0, labelsize=9, colors="#444444")
+        a.tick_params(axis="x", labelsize=9, colors="#444444")
+    # Erzeugung, die die Last deckt oder den Speicher lädt, unten; Abregelung als Rest darüber
+    reihen = [(k, df[k].to_numpy()) for k in EC_QUELLE if float(df[k].abs().sum()) > 0]
+    unten = np.zeros(len(df))
+    for k, v in reihen:
+        ax.fill_between(x, unten, unten + v, color=EC_FARBE[k], lw=0, label=k, step=None)
+        unten = unten + v
+    ax.fill_between(x, unten, unten + plan["entladen"], color=EC_FARBE["Batterie entladen"],
+                    lw=0, label="Batterie entladen")  # fmt: skip
+    ax.fill_between(x, 0, -plan["laden"], color=EC_FARBE["Batterie laden"], lw=0,
+                    label="Batterie laden")  # fmt: skip
+    if plan["fehlt"].max() > 0.01:
+        ax.fill_between(x, unten + plan["entladen"], unten + plan["entladen"] + plan["fehlt"],
+                        color="#d62728", lw=0, label="ungedeckt")  # fmt: skip
+    ax.plot(x, df["last"].to_numpy(), color="#222222", lw=1.3, label="Last")
+    ax.axhline(0, color="#999999", lw=0.8)
+    ax.set_ylabel("Leistung (GW)", fontsize=10, color="#444444")
+    ax.set_title(titel, fontsize=15, color="#333333", pad=24)
+    ax.text(0.5, 1.01, unter, transform=ax.transAxes, ha="center", va="bottom", fontsize=10,
+            color="#555555")  # fmt: skip
+    ax2.fill_between(x, 0, 100 * plan["soc"] / e, color="#3f9fd8", alpha=0.35, lw=0)
+    ax2.plot(x, 100 * plan["soc"] / e, color="#1f6fa8", lw=1.3, label="Füllstand")
+    ax2.set_ylim(0, 105)
+    ax2.set_yticks([0, 25, 50, 75, 100])
+    ax2.set_ylabel(f"Füllstand (%)\n100 % = {e / 1000:.1f} TWh", fontsize=10, color="#444444")
+    sek = ax2.secondary_yaxis("right", functions=(lambda p: p * e / 100_000,
+                                                  lambda t: t * 100_000 / e))  # fmt: skip
+    sek.set_ylabel("TWh", fontsize=10, color="#444444")
+    sek.tick_params(labelsize=9, colors="#444444", length=0)
+    sek.spines["right"].set_visible(False)
+    tage = pd.date_range(x[0].normalize(), x[-1], freq=f"{tick_tage}D")
+    ax2.set_xticks(tage, [t.strftime("%d.%m.%Y") for t in tage])
+    ax2.set_xlabel("Datum (Ortszeit)", fontsize=10, color="#444444")
+    ax2.set_xlim(x[0], x[-1])
+    hand, lab = ax.get_legend_handles_labels()
+    fig.legend(hand, lab, loc="lower center", ncol=6, frameon=False, fontsize=9)
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.savefig(pfad, dpi=150)
+    plt.close(fig)
+
+
+def teil3(cache: Path, de: Land, f: float, tab: Path, gra: Path) -> dict[str, Any]:
+    """Park aus Teil 1 mit dem Wetter und der Last von Oktober und November 2026."""
+    t3 = _M["teil3"]
+    df = lade_okt_nov(cache)
+    dt_h = 0.25
+    # Gleicher Anlagenpark wie in Teil 1 (f x Leistung 2025 je Technik). Die Erzeugung 2026
+    # stammt vom Park heute, also je Technik mit f x Leistung 2025 / Leistung heute skalieren.
+    sk = {
+        "Solar": f * de.kap["Solar"] / de.kap_heute["Solar"],
+        "Wind onshore": f * de.kap["Wind onshore"] / de.kap_heute["Wind onshore"],
+        "Wind offshore": f * de.kap["Wind offshore"] / de.kap_heute["Wind offshore"],
+    }
+    roh = df.copy()
+    for k, v in sk.items():
+        df[k] = df[k] * v
+    out = pd.DataFrame(index=df.index)
+    for name, quelle in EC_QUELLE.items():
+        out[name] = df[quelle]
+    out["last"] = df["Load"]
+    ee = out[list(EC_QUELLE)].sum(axis=1).to_numpy()
+    e = DAUER_H * float(de.last.mean())  # wie Teil 1: 1 Woche mittlere Last 2025
+    start = float(t3["ladestand_start"]) * e
+    plan = speicher_fahrplan(ee - out["last"].to_numpy(), e, ETA, dt_h, start)
+    i_min = int(np.argmin(plan["soc"]))
+    ortszeit = out.index.tz_convert(TZ)
+    zus = {
+        "von": str(ortszeit[0]), "bis": str(ortszeit[-1] + pd.Timedelta("15min")),
+        "viertelstunden": len(out),
+        "faktor_park": round(f, 3),
+        "skalierung_solar": round(sk["Solar"], 3),
+        "skalierung_wind_onshore": round(sk["Wind onshore"], 3),
+        "skalierung_wind_offshore": round(sk["Wind offshore"], 3),
+        "wind_pv_gw_installiert": round(
+            f * (de.kap["Solar"] + de.kap["Wind onshore"] + de.kap["Wind offshore"]), 1),
+        "last_twh": round(float(out["last"].sum()) * dt_h / 1000, 2),
+        "ee_ist_twh": round(float(roh[list(EC_QUELLE.values())].sum().sum()) * dt_h / 1000, 2),
+        "ee_szenario_twh": round(float(ee.sum()) * dt_h / 1000, 2),
+        "speicher_twh": round(e / 1000, 2),
+        "wirkungsgrad": ETA,
+        "ladestand_start_anteil": float(t3["ladestand_start"]),
+        "ladestand_ende_anteil": round(float(plan["soc"][-1]) / e, 3),
+        "ladestand_min_anteil": round(float(plan["soc"][i_min]) / e, 3),
+        "ladestand_min_zeit": str(ortszeit[i_min]),
+        "lade_gw_max": round(float(plan["laden"].max()), 1),
+        "entlade_gw_max": round(float(plan["entladen"].max()), 1),
+        "laden_twh": round(float(plan["laden"].sum()) * dt_h / 1000, 2),
+        "entladen_twh": round(float(plan["entladen"].sum()) * dt_h / 1000, 2),
+        "abregelung_twh": round(float(plan["abregelung"].sum()) * dt_h / 1000, 2),
+        "ungedeckt_twh": round(float(plan["fehlt"].sum()) * dt_h / 1000, 3),
+        "ungedeckt_viertelstunden": int((plan["fehlt"] > 1e-6).sum()),
+        "last_gw_max": round(float(out["last"].max()), 1),
+    }  # fmt: skip
+    # Was hätte für diese zwei Monate gereicht (Start voll)? Faktor bzw. Speichergröße
+    var26 = (df["Solar"] + df["Wind onshore"] + df["Wind offshore"]).to_numpy()
+    rest26 = ee - var26
+    last26 = out["last"].to_numpy()
+
+    def fehlt(fx: float, ex: float) -> float:
+        u = fx / f * var26 + rest26 - last26
+        return float(speicher_fahrplan(u, ex, ETA, dt_h, ex)["fehlt"].sum())
+
+    lo, hi = f, 4 * f
+    while hi - lo > 1e-3 * hi:
+        mid = 0.5 * (lo + hi)
+        lo, hi = (lo, mid) if fehlt(mid, e) < 1e-6 else (mid, hi)
+    zus["faktor_noetig_okt_nov"] = round(hi, 3)
+    lo, hi = e, 4 * e
+    while hi - lo > 1e-3 * hi:
+        mid = 0.5 * (lo + hi)
+        lo, hi = (lo, mid) if fehlt(f, mid) < 1e-6 else (mid, hi)
+    zus["speicher_noetig_twh_bei_faktor"] = round(hi / 1000, 2)
+    zus["ungedeckt_gw_max"] = round(float(plan["fehlt"].max()), 1)
+    pd.DataFrame([zus]).T.rename(columns={0: "wert"}).rename_axis("kennzahl").to_csv(
+        tab / "teil3_zusammenfassung.csv"
+    )
+    # Tageswerte
+    tag = pd.DataFrame(
+        {"last_gwh": out["last"] * dt_h, "ee_gwh": ee * dt_h,
+         "laden_gwh": plan["laden"] * dt_h, "entladen_gwh": plan["entladen"] * dt_h,
+         "abregelung_gwh": plan["abregelung"] * dt_h, "ungedeckt_gwh": plan["fehlt"] * dt_h},
+        index=ortszeit,
+    ).resample("D").sum().round(1)  # fmt: skip
+    tag["ladestand_ende_anteil"] = (
+        pd.Series(plan["soc"] / e, index=ortszeit).resample("D").last().round(3)
+    )
+    tag["entlade_gw_max"] = pd.Series(plan["entladen"], index=ortszeit).resample("D").max().round(1)
+    tag.index = tag.index.strftime("%Y-%m-%d")
+    tag.index.name = "tag"
+    tag.to_csv(tab / "teil3_tage.csv")
+    # Wochen mit der geringsten EE-Erzeugung (7 Tage ab Mitternacht, nicht überlappend)
+    ee_tag = tag["ee_gwh"]
+    roll = ee_tag.rolling(7).sum().shift(-6).dropna()
+    wochen: list[tuple[str, float]] = []
+    for t0, wert in roll.sort_values().items():
+        d0 = pd.Timestamp(str(t0))
+        if all(abs((d0 - pd.Timestamp(w)).days) >= 7 for w, _ in wochen):
+            wochen.append((str(t0), float(wert)))
+        if len(wochen) == int(t3["detailwochen"]):
+            break
+    wz = []
+    ec_diagramm(
+        out, plan, e,
+        "Nettostromerzeugung Deutschland Oktober und November 2026, Szenario 100 % erneuerbar",
+        f"Wetter und Last 2026, Wind und PV {zus['wind_pv_gw_installiert']:.0f} GW "
+        f"(Faktor {f:.2f} aus Teil 1), Batterie {e / 1000:.1f} TWh, Wirkungsgrad {ETA:.0%}",
+        gra / "teil3_okt_nov.png", 7,
+    )  # fmt: skip
+    for nr, (t0, wert) in enumerate(wochen, start=1):
+        a = pd.Timestamp(t0, tz=TZ)
+        b = a + pd.Timedelta(days=7)
+        m = (ortszeit >= a) & (ortszeit < b)
+        sub = {k: v[m] for k, v in plan.items()}
+        wz.append({
+            "nr": nr, "von": a.strftime("%Y-%m-%d"),
+            "bis": (b - pd.Timedelta("1D")).strftime("%Y-%m-%d"),
+            "ee_szenario_twh": round(wert / 1000, 2),
+            "ee_ist_twh": round(
+                float(roh.loc[m, list(EC_QUELLE.values())].sum().sum()) * dt_h / 1000, 2),
+            "last_twh": round(float(out.loc[m, "last"].sum()) * dt_h / 1000, 2),
+            "deckung_ee_anteil": round(wert / (float(out.loc[m, "last"].sum()) * dt_h), 3),
+            "ladestand_anfang_anteil": round(float(sub["soc"][0] + 0) / e, 3),
+            "ladestand_ende_anteil": round(float(sub["soc"][-1]) / e, 3),
+            "ladestand_min_anteil": round(float(sub["soc"].min()) / e, 3),
+            "entladen_twh": round(float(sub["entladen"].sum()) * dt_h / 1000, 2),
+            "entlade_gw_max": round(float(sub["entladen"].max()), 1),
+            "lade_gw_max": round(float(sub["laden"].max()), 1),
+            "ungedeckt_twh": round(float(sub["fehlt"].sum()) * dt_h / 1000, 3),
+        })  # fmt: skip
+        ec_diagramm(
+            out.loc[m], sub, e,
+            f"Woche mit wenig Wind und Sonne: {a:%d.%m.} bis {(b - pd.Timedelta('1D')):%d.%m.%Y}",
+            f"Szenario 100 % erneuerbar, Wind und PV {zus['wind_pv_gw_installiert']:.0f} GW, "
+            f"Batterie {e / 1000:.1f} TWh, Wirkungsgrad {ETA:.0%}",
+            gra / f"teil3_woche_{nr}.png", 1,
+        )  # fmt: skip
+    pd.DataFrame(wz).to_csv(tab / "teil3_detailwochen.csv", index=False)
+    print(json.dumps(zus, indent=1, ensure_ascii=False), pd.DataFrame(wz).to_string())
+    return {"zusammenfassung": zus, "wochen": wz}
+
+
 # --------------------------------------------------------------------------- Ablauf
 
 
@@ -607,6 +879,9 @@ def main() -> None:
     df_t1.to_csv(tab / "teil1_varianten.csv", index=False)
     print(df_t1.to_string())
     f_basis = float(df_t1.loc[df_t1.variante == f"basis_eta_{ETA:.2f}", "faktor"].iloc[0])
+
+    # ---- Teil 3: Oktober und November 2026 mit dem Park aus Teil 1
+    erg3 = teil3(args.cache, de, f_basis, tab, gra)
 
     # ---- Speicherdauer (DE und Kupferplatte)
     reg_var: np.ndarray = np.sum([x.variabel for x in laender], axis=0)
@@ -888,9 +1163,11 @@ def main() -> None:
             "von": de.index[0].isoformat(),
             "bis_exklusiv": (de.index[-1] + pd.Timedelta("1h")).isoformat(),
             "wetterjahre_de": WETTERJAHRE,
+            "teil3": [erg3["zusammenfassung"]["von"], erg3["zusammenfassung"]["bis"]],
         },
         "umfang": {
             "stunden": T,
+            "teil3_viertelstunden": erg3["zusammenfassung"]["viertelstunden"],
             "laender": len(laender),
             "grenzen_gerichtet": len(kanten),
             "lp_variablen_max": max(int(r.get("variablen", 0)) for r in ergebnisse_lp.values()),
