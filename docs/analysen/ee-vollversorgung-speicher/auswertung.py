@@ -777,9 +777,9 @@ def main() -> None:
     for i, (a, b) in enumerate(
         zip(d.faktor_de.astype(float), d.faktor_kupferplatte.astype(float), strict=True)
     ):
-        ax.annotate(f"{a:.1f}", (i, a), textcoords="offset points", xytext=(0, 7), ha="center",
+        ax.annotate(f"{a:.1f}", (i, a), textcoords="offset points", xytext=(0, 7 if a >= b else -14), ha="center",
                     fontsize=8, color=BLAU)  # fmt: skip
-        ax.annotate(f"{b:.1f}", (i, b), textcoords="offset points", xytext=(0, -14), ha="center",
+        ax.annotate(f"{b:.1f}", (i, b), textcoords="offset points", xytext=(0, 7 if b > a else -14), ha="center",
                     fontsize=8, color=ROT)  # fmt: skip
     ax.axvline(xs.index("168"), color=FARBE["grau"], ls=":", lw=1)
     ax.set_xticks(range(len(d)), [beschr[x] for x in xs])
