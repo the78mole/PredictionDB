@@ -1,0 +1,111 @@
+# Auftrag nach docs/ARCHITEKTUR.md 7.9; ausgeführt von auswertung.py im selben Ordner
+id: ee-ausbaupfad
+title: Faktor 3,5 und kostengünstiger Ausbaupfad ohne Gaskraftwerke
+question: >
+  Wie würde es aussehen, wenn wir die EE-Produktion um Faktor 3,5 steigern? Und was wäre der
+  ideale Ausbaupfad für EE und Batteriespeicher? Ergänzt im Gespräch (01.12.2026): flexible
+  Verbraucher (Wasserstoff für Industrie, Prozesswärme) nutzen den Überschuss; keine
+  Gaskraftwerke, Rückverstromung nur über Biogasanlagen, die aufbereitetes Biomethan ins
+  Gasnetz speisen und bei Bedarf zurückholen; Variante mit Elektrifizierung (E-Autos und
+  Wärmepumpen). Fortsetzung von ../ee-vollversorgung-speicher und ../ee-vollversorgung-rohstoffe.
+requested_by: Maulwurf
+kind: custom                   # Bilanzsimulation stündlich, Speicherbemessung, lineares Kostenminimum
+inputs:
+  energy_charts:               # gleicher Cache wie ../ee-vollversorgung-speicher (abruf.py dort)
+    endpoints: [public_power, installed_power]
+    land: de
+    jahre: [2021, 2022, 2023, 2024, 2025]
+    okt_nov_2026: public_power_de_2026_okt_nov
+  hauptanalyse: ../ee-vollversorgung-speicher/auswertung.py   # Funktionen werden importiert
+  elektrifizierung: ../elektrifizierung-last/README.md        # Jahreswerte Vollausbau
+  manual:                      # von Hand übernommen, Quelle je Wert im README (Abschnitt Quellen)
+    ise_2024:                  # Fraunhofer ISE, Stromgestehungskosten Erneuerbare Energien, Juli 2024
+      capex_2024_eur_kw:
+        pv_freiflaeche: [700, 900]
+        pv_dach_gross: [900, 1600]
+        wind_onshore: [1300, 1900]
+        wind_offshore: [2200, 3400]
+      lebensdauer_a: {pv: 30, wind_onshore: 25, wind_offshore: 25, batterie: 15}
+      wacc_real: {pv: 0.035, wind_onshore: 0.039, wind_offshore: 0.060, batterie: 0.025}
+      opex_fix_eur_kw_a: {pv: 13.3, wind_onshore: 32, wind_offshore: 39}
+    eeg_ziele_gw:              # EEG § 4 in der geltenden Fassung
+      2030: {pv: 215, wind_onshore: 115, wind_offshore: 30}
+      2035: {pv: 309, wind_onshore: 157, wind_offshore: 40}
+    windseeg_2045_gw: 70       # WindSeeG § 1 Abs. 2
+    natrium_ionen_2035_eur_kwh: [44, 55, 65]   # ../ee-vollversorgung-rohstoffe, Lernkurve
+    elektrolyse_eur_kw: [600, 900, 1300]       # IEA Global Hydrogen Review 2025 (2030: 1274 alkalisch), 2035 angenommen
+    biomethan:                 # DVGW-EBI, Bär u. a., energie | wasser-praxis 05/2026 und Folien 04/2026
+      bga_einzeln_mio_eur: 4.0             # Einspeiseanlage + 1 km Anschluss je BGA, 243 m3/h Rohbiogas
+      cluster_einsparung: 0.55             # Anteil der Gesamtinvestition
+      aufbereitung_einspeisung_eur_kw_gas: [1500, 2000, 4000]   # eigene Umrechnung, HHV
+      opex_ct_kwh: [2.0, 2.7]              # topagrar 2025, BüL (BMEL)
+    bhkw_flex_eur_kw_el: 1335  # FAU-Metastudie Hochflexible Biogas-Speicherkraftwerke 2026, Tabelle Vergütung
+    biogas_anteil_biomasse: 0.73   # DBFZ in AGEE-Stat-Präsentation 2024: 31,3 von 43 TWh
+    biogas_bhkw_bestand_gw: 9.6    # DBFZ ebenda, inkl. Biomethan, Klär- und Deponiegas
+    h2_kaverne_eur_kwh_a: 0.05     # EWI 2024, LCOS 0,66-1,75 EUR/kg, eigene Umrechnung
+    elektrifizierung_twh: {waermepumpen: 174, e_autos: 113}   # ../elektrifizierung-last
+    reversible_festoxid:       # Reverion (Herstellerangaben, CORDIS 190141008, ESG Today 2025)
+      eta_strom: 0.742         # Rekordwert laut Hersteller; CORDIS bis 0,80
+      eta_methan: 0.60         # Annahme: Festoxid-Elektrolyse ~0,8 x Methanisierung ~0,78
+      co2_je_ch4: 0.818        # Annahme Biogas 55 % CH4 / 45 % CO2 (Mol), Methan 1:1 aus CO2
+      capex_eur_kw: [1500, 2500, 4000]   # Annahme, keine öffentlichen Preise
+      fertigung_mw_a: 250      # geplante Fabrik laut Series-B-Meldung
+    h2_bedarf_twh:             # eigene Herleitung im README, Quellen dort
+      grundstoffe: 55          # Ammoniak 14, Methanol und Sonstiges 10, Stahl DRI 30
+      kraftstoffe: 210         # Kerosin ~10 Mt -> ~175, Schiffskraftstoffe ~35
+      chemie_rohstoffe: 300    # nichtenergetischer Verbrauch 712 PJ (AGEB 2023) über Methanol
+method:
+  basis: Deutschland allein, stündlich, Wetter und Last der Jahre 2021-2025 (Profile je GW
+    installierter Leistung), Batterie-Wirkungsgrad 86 %, zyklisch, Faktor je Technik auf die
+    mittlere Leistung 2025
+  teil_a:
+    faktor: 3.5                # auf Wind und PV, gleicher Mix wie 2025, nur Batterie
+    ergebnis: kleinster Speicher ohne ungedeckte Stunde je Wetterjahr (Sequent-Peak), Leistung,
+      Abregelung; Speicher über Faktor 2-6
+    okt_nov_2026: Park Faktor 3,5, Speicher = kleinster Speicher 2025 bzw. größter der Wetterjahre,
+      Start voll, Viertelstunden
+  teil_b:
+    verfahren: lineares Kostenminimum (HiGHS, Innere-Punkte-Verfahren), Leistung und Fahrplan
+      gemeinsam, vollständige Voraussicht, alle Wetterjahre 2021-2025 hintereinander, zyklisch
+    ohne: Gaskraftwerke, Wasserstoff-Rückverstromung, fossile Erzeugung
+    bausteine:
+      wind_pv: Untergrenze Bestand Ende 2026 (PV 121,7, an Land 72,5, auf See 11,7 GW),
+        Obergrenze PV 1000 (Annahme; Agri-PV allein 500 GW laut ISE 2025), an Land 200 (Annahme
+        2 % der Fläche), auf See 70 GW (WindSeeG)
+      batterie: Energie 55 EUR/kWh, Leistung 100 EUR/kW (Annahme), 15 Jahre, 2,5 %, OPEX 1,5 %
+      biomethan: Biogas (73 % des Biomassestroms) wird aufbereitet und eingespeist, Gasnetz als
+        Speicher ohne Grenze, Rückverstromung in BHKW (Bestand 9,6 GW, Zubau 1335 EUR/kW,
+        15 Jahre, 6 %), Aufbereitung 2000 EUR/kW Gas, 20 Jahre, 6 %, OPEX 3 %, BHKW 40 %
+      elektrolyse: 900 EUR/kW, 20 Jahre, 6 %, OPEX 3 %, Wirkungsgrad 68 %, Absatz an Industrie
+        gleichmäßig bis 100 TWh H2 je Jahr zu 120 EUR/MWh, Kavernenspeicher 0,05 EUR/kWh je Jahr
+      prozesswaerme: Elektrokessel 150 EUR/kW, 20 Jahre, 6 %, bis 50 GW, Wert 60 EUR/MWh
+    varianten:
+      nur_batterie: Wind, PV, Batterie; Biomasse mit Ist-Profil
+      biomethan: zusätzlich Biomethan im Gasnetz und BHKW
+      hauptvariante: zusätzlich Elektrolyse und Prozesswärme
+      reversibel: Biogasanlagen mit reversiblen Festoxidzellen statt BHKW (Strom 74 %, Strom zu
+        Methan 60 %, eine Leistung für beide Richtungen, Methan aus Strom höchstens so viel wie
+        das CO2 des Biogases erlaubt), mit Elektrifizierung
+      h2_eigenversorgung: Elektrifizierung + fester Wasserstoffabsatz im Inland 55, 265, 388
+        (50 % Import von Ammoniak und Methanol) und 565 TWh je Jahr, ohne Erlös
+      elektrifiziert: Hauptvariante mit Last + Wärmepumpen (174 TWh, Monatsprofil der Heizgradtage,
+        15 % Warmwasser gleichmäßig) + E-Autos (113 TWh, Tagesenergie fest, im Tag frei bis 100 GW)
+    sensitivitaeten: Wetter 2025 allein, mit Elektrifizierung; Batterie 44/65 EUR/kWh,
+      H2-Wert 80/160 EUR/MWh,
+      Elektrolyse 600/1300 EUR/kW, Biomethan 1500/4000 EUR/kW, ohne Prozesswärme, auf See max 40 GW,
+      reversible Festoxidzellen 1500/4000 EUR/kW
+  teil_c:
+    pfad: Stützjahre 2030, 2035, 2040, 2045, Wetter 2025, Kostenminimum je Stützjahr mit der
+      Leistung des Vorjahres als Untergrenze (kein Rückbau)
+    last: Elektrifizierung linear 25/50/75/100 % bis 2045
+    fossil: Bestandskraftwerke dürfen bis 2040 fehlende Strommengen decken, Grenzkosten
+      108/124/140 EUR/MWh (Gas 30 EUR/MWh, CO2 120/160/200 EUR/t, Wirkungsgrad 50 %), 2045 null
+    vergleich: EEG-Ziele 2030 und 2035
+  ueberschuss: Abregelung und Wasserstoff aus Elektrolyse je Variante, Volllaststunden
+  metrics: [speicher_twh, speicher_tage, lade_gw_max, entlade_gw_max, abregelung_anteil,
+            kosten_mrd_eur_a, kosten_eur_mwh, h2_twh, elektrolyse_vlh, bhkw_gw]
+outputs:
+  tables: [faktor_3_5_wetterjahre, faktor_3_5_okt_nov, speicher_ueber_faktor, kostenoptimum,
+           sensitivitaeten, pfad]
+  figures: [speicher_ueber_faktor, faktor_3_5_okt_nov, kostenoptimum, fahrplan_winter, pfad]
+schedule: once
