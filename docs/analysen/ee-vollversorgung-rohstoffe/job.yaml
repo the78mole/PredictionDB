@@ -1,0 +1,62 @@
+# Auftrag nach docs/ARCHITEKTUR.md 7.9; ausgeführt von auswertung.py im selben Ordner
+id: ee-vollversorgung-rohstoffe
+title: Rohstoffe und C-Rate für den Wochenspeicher der EE-Vollversorgung
+question: >
+  Wie ist die C-Rate der Speicher auszulegen? Angenommen, wir würden diesen Speicher bauen, wie
+  viel Lithium wäre nötig und wie steht das im Verhältnis zur Jahresproduktion und zur
+  verfügbaren Menge? Wie sieht Natrium im Vergleich dazu aus? (Anhang zu
+  ../ee-vollversorgung-speicher, als zweites PDF)
+requested_by: Maulwurf
+kind: custom                   # Überschlagsrechnung aus Ergebnissen der Hauptanalyse und Literaturwerten
+inputs:
+  hauptanalyse:                # Ergebnisse, nicht neu gerechnet
+    ordner: ../ee-vollversorgung-speicher/tabellen
+    dateien: [teil1_varianten, teil2_varianten, teil3_zusammenfassung, vergleich_batterien]
+    variante_de: basis_eta_0.86
+    variante_verbund: je_land_kuppelleistung_wasser_flexibel
+  manual:                      # von Hand übernommen, Quelle je Wert im README (Abschnitt Quellen)
+    lithium:
+      foerderung_2025_t: 290000          # USGS MCS 2026, Lithium, World total 2025 (geschätzt)
+      foerderung_2024_t: 222000          # dito, 2024
+      reserven_t: 37000000               # dito, Reserves
+      ressourcen_t: 150000000            # dito, World Resources (measured and indicated)
+    soda:
+      produktion_2025_t: 71000000        # USGS MCS 2026, Soda Ash, natural and synthetic 2025
+      reserven_natuerlich_t: 25000000000 # dito, Reserves natural
+    graphit_natuerlich:
+      foerderung_2025_t: 1800000         # USGS MCS 2026, Graphite (natural), World total 2025
+      reserven_t: 310000000              # dito
+    zellfertigung:
+      li_ion_kapazitaet_2024_gwh: 3000   # IEA, Kommentar "The battery industry has entered a new phase" (2025)
+      batterienachfrage_2024_gwh: 1000   # IEA, Global EV Outlook 2025 (Energiesektor gesamt)
+      na_ion_kapazitaet_2025_gwh: 70     # IRENA, Sodium-ion batteries (2025), nach BMI
+    pkw:
+      bestand_2025_01_01: 49339166      # KBA, Fahrzeugbestand 1. Januar 2025, Pkw
+      akku_bev_eu_2025_kwh: 70          # IEA, Global EV Outlook 2026, mittlere Akkugröße BEV EU 2025 ("close to 70 kWh")
+    pruefwert_lithium:
+      fastmarkets_model3_lfp_kg: 6.4     # Fastmarkets, Lithium im LFP-Paket Model 3 RWD
+      fastmarkets_model3_lfp_kwh: 60     # Paketgröße, gerundet
+method:
+  c_rate: Leistung / Speicherenergie aus der Hauptanalyse; Volllaststunden = 1 / C
+  materialbedarf:              # je kWh Zellkapazität, aus Stöchiometrie, Spanne als Sensitivität
+    lfp:
+      spannung_v: 3.2
+      lithium: Ladungsmenge x M(Li) / Ausnutzung Kathode (0,94) + 3 % Elektrolyt (LiPF6)
+      graphit: Ladungsmenge / 350 mAh/g x N/P 1,1
+      spanne_lithium_kg_kwh: [0.08, 0.11]
+    na_ion:
+      spannung_v: 3.0
+      natrium: Ladungsmenge x M(Na) / zyklisierbarer Na-Anteil Kathode (0,65) + 3 % Elektrolyt (NaPF6)
+      hartkohlenstoff: Ladungsmenge / 300 mAh/g x N/P 1,1
+      soda: Natrium / Na-Anteil in Na2CO3 (0,434)
+      spanne_natrium_kg_kwh: [0.3, 0.5]
+  szenarien:
+    de: Speicher Deutschland 8,93 TWh (Teil 1)
+    verbund: Speicher aller elf Länder 33,58 TWh (Teil 2)
+  pkw_vergleich: alle Pkw des Bestands 1.1.2025 als BEV mit mittlerer Akkugröße EU 2025;
+    Vehicle-to-Grid als Annahme 10 bzw. 20 kWh je Fahrzeug für das Netz verfügbar
+  metrics: [c_rate, volllaststunden, bedarf_t, jahre_weltproduktion, anteil_reserven]
+outputs:
+  tables: [c_rate, materialbedarf, vergleich_welt, vergleich_pkw]
+  figures: [jahre_weltproduktion]
+schedule: once
