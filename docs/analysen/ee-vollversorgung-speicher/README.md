@@ -28,6 +28,9 @@ kaum (2,68 → 2,67), schließt aber die Lücke vom 12. November 2026 vollständ
 Biogas und 0,19 TWh Gasspeicher bleibt in Oktober und November nichts ungedeckt
 ([Teil 4](#teil-4-flexibles-biogas)).
 
+C-Rate, Lithium-, Natrium- und Graphitbedarf dieses Speichers stehen im Anhang
+[ee-vollversorgung-rohstoffe](../ee-vollversorgung-rohstoffe/README.md).
+
 **Mit den zehn Nachbarländern sinkt der Faktor für Deutschland auf 2,05 bis 2,26**, also auf
 das 1,75- bis 1,93-Fache des heutigen Parks (360 bis 396 GW statt 467 GW). Das gilt aber nur, wenn
 auch die Nachbarn selbst voll auf Erneuerbare umstellen und jedes Land übers Jahr mindestens so

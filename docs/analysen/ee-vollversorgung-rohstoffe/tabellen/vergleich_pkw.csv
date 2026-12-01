@@ -1,0 +1,5 @@
+groesse,twh,lithium_t,verhaeltnis_zum_speicher
+speicher_de,8.93,792000.0,1.0
+alle_pkw_als_bev,3.45,306000.0,0.387
+v2g_10_kwh_je_pkw,0.49,,0.055
+v2g_20_kwh_je_pkw,0.99,,0.111

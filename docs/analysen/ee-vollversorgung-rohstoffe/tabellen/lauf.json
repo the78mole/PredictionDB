@@ -1,0 +1,27 @@
+{
+ "job": "ee-vollversorgung-rohstoffe",
+ "job_sha256": "34f7555b2b76039e8e49889d64fac3f92e33770dabc1df3fc84773aa5bd8503f",
+ "git_commit": "5c660a9e5b6bac8c21dd168ac50f3408a428dd6d",
+ "gestartet": "2026-12-01T08:32:29+00:00",
+ "beendet": "2026-12-01T08:32:29+00:00",
+ "zeitraum": {
+  "hauptanalyse": "Jahr 2025 und Oktober/November 2026",
+  "weltdaten": "Förderung 2025 (USGS-Schätzung), Zellfertigung 2024/2025"
+ },
+ "umfang": {
+  "szenarien": 2,
+  "zeilen_vergleich_welt": 12
+ },
+ "eingangsdateien_sha256": {
+  "teil1_varianten.csv": "bff8e1364baf2ed88b3ff7aad993227ba1a6664936e0ac2471d8edde8e71dc4c",
+  "teil2_varianten.csv": "969823a68cc686bf02f1504757f5f2683bb7e9135f69cbadf57c0098a7af8b8d",
+  "teil3_zusammenfassung.csv": "307d5e43925a655f450dc20ced97bbe81bdc4c13f7b6a239f6dabed29b4ddca7",
+  "vergleich_batterien.csv": "cf43d11669142c8fdb841a2b5b9464259d4771a5c4e4895e3b4564bc6d517030"
+ },
+ "annahmen": [
+  "Materialbedarf je kWh Zellkapazität aus Stöchiometrie, ohne Herstellungsverluste",
+  "Speicher vollständig aus einer Zellchemie (LFP bzw. Natrium-Ionen)",
+  "Graphit nur mit Naturgraphit verglichen, synthetischer Graphit nicht erfasst",
+  "Weltwerte von Hand übernommen, siehe job.yaml inputs.manual"
+ ]
+}

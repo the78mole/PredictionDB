@@ -1,0 +1,7 @@
+stoff,zelle,kg_je_kwh,spanne_min,spanne_max,herleitung
+lithium,LFP,0.089,0.08,0.11,"Stöchiometrie, 3,2 V, Ausnutzung 0,94, +3 %"
+lithium_pruefwert,LFP,0.107,,,"Fastmarkets, Model 3 RWD LFP"
+graphit,LFP,0.982,,,"350 mAh/g, N/P 1,1, 3,2 V"
+natrium,Na-Ion,0.453,0.3,0.5,"Stöchiometrie, 3,0 V, Anteil 0,65, +3 %"
+soda,Na-Ion,1.044,0.6915397999130056,1.1525663331883427,"Natrium als Na2CO3 (Na-Anteil 0,434)"
+hartkohlenstoff,Na-Ion,1.222,,,"300 mAh/g, N/P 1,1, 3,0 V"
