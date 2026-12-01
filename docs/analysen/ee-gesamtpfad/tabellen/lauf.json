@@ -1,0 +1,141 @@
+{
+ "job": "ee-gesamtpfad",
+ "job_sha256": "6d5023974e76bee5d3db03b5ead2d8034a09ee21c0d9b186793f0dde14927f9b",
+ "git_commit": "e8d38ef665e50b4f01422c83479e508f38387456",
+ "gestartet": "2026-12-01T10:42:39+00:00",
+ "beendet": "2026-12-01T12:01:00+00:00",
+ "zeitraum": {
+  "stuetzjahre": [
+   2030,
+   2035,
+   2040,
+   2045,
+   2050
+  ],
+  "wetter_pfad": 2025,
+  "wetter_pruefung": [
+   2021,
+   2022,
+   2023,
+   2024,
+   2025
+  ]
+ },
+ "umfang": {
+  "stunden_je_stuetzjahr": 8760,
+  "variablen": 700915,
+  "zeilen": 615080,
+  "rechenzeit_s": 2956.8
+ },
+ "pruefung_2050": true,
+ "zielwert_barwert_mrd_eur": -369.1,
+ "bestand_ende_2026_gw": {
+  "pv": 121.7,
+  "wind_onshore": 72.5,
+  "wind_offshore": 11.7,
+  "batt_e": 0.0,
+  "batt_p": 0.0,
+  "elektrolyse": 0.0,
+  "h2_speicher": 0.0,
+  "waerme": 0.0,
+  "bhkw": 9.6,
+  "rsoc": 0.0
+ },
+ "kostensaetze_eur_kw_a": {
+  "2030": {
+   "pv": 52.45,
+   "wind_onshore": 130.17,
+   "wind_offshore": 250.21,
+   "batt_e": 6.7,
+   "batt_p": 9.58,
+   "elektrolyse": 152.34,
+   "h2_speicher": 0.05,
+   "waerme": 16.08,
+   "bhkw": 137.46,
+   "h2_gt": 63.82,
+   "h2_gud": 135.62,
+   "h2_absatz": 0.0,
+   "rsoc": 531.85
+  },
+  "2035": {
+   "pv": 48.64,
+   "wind_onshore": 123.84,
+   "wind_offshore": 234.57,
+   "batt_e": 5.27,
+   "batt_p": 9.58,
+   "elektrolyse": 105.47,
+   "h2_speicher": 0.05,
+   "waerme": 16.08,
+   "bhkw": 137.46,
+   "h2_gt": 63.82,
+   "h2_gud": 135.62,
+   "h2_absatz": 0.0,
+   "rsoc": 332.41
+  },
+  "2040": {
+   "pv": 45.38,
+   "wind_onshore": 120.67,
+   "wind_offshore": 226.74,
+   "batt_e": 4.6,
+   "batt_p": 9.58,
+   "elektrolyse": 87.89,
+   "h2_speicher": 0.05,
+   "waerme": 16.08,
+   "bhkw": 137.46,
+   "h2_gt": 63.82,
+   "h2_gud": 135.62,
+   "h2_absatz": 0.0,
+   "rsoc": 239.33
+  },
+  "2045": {
+   "pv": 42.66,
+   "wind_onshore": 117.51,
+   "wind_offshore": 218.92,
+   "batt_e": 4.21,
+   "batt_p": 9.58,
+   "elektrolyse": 76.17,
+   "h2_speicher": 0.05,
+   "waerme": 16.08,
+   "bhkw": 137.46,
+   "h2_gt": 63.82,
+   "h2_gud": 135.62,
+   "h2_absatz": 0.0,
+   "rsoc": 199.44
+  },
+  "2050": {
+   "pv": 41.03,
+   "wind_onshore": 114.34,
+   "wind_offshore": 211.1,
+   "batt_e": 3.83,
+   "batt_p": 9.58,
+   "elektrolyse": 70.31,
+   "h2_speicher": 0.05,
+   "waerme": 16.08,
+   "bhkw": 137.46,
+   "h2_gt": 63.82,
+   "h2_gud": 135.62,
+   "h2_absatz": 0.0,
+   "rsoc": 172.85
+  }
+ },
+ "fehlend_interpoliert": {
+  "de_2023_Nuclear": 6241
+ },
+ "eingangsdateien_sha256": {
+  "public_power_de_2021.json": "918b530bcc17e03ac7e033723faba841d53dd8d2a46782ae096f8fbaa01908f1",
+  "public_power_de_2022.json": "baac734ac37133eae5a962ea1d03a31dc674efe6e03c2b6ac2ebda88b3eed6d4",
+  "public_power_de_2023.json": "37d9e7b563d5a698a29fb20000cfc85e791976ffb3db86d8d4fd164b0b6d49e8",
+  "public_power_de_2024.json": "817d03c5905decf303330c2982ab9c109a108794e15808c294f4acb456156226",
+  "public_power_de_2025.json": "8436d3801ef0ad2acaf6d091894920c82a984b4ff56547fd46ae09598a51aed1",
+  "public_power_de_2026_okt_nov.json": "5130841aacaf1d46b99699bd03938c78f1a61f2354c1ee60a072b5a143a66462",
+  "installed_power_de.json": "f861bf3e66fe3894c1a7df9ce46b2f8a702fc56b91f05470c544b7224613ff20"
+ },
+ "annahmen": [
+  "Wetter 2025 in jedem Stützjahr; Prüfung des Parks 2050 über 2021-2025",
+  "Kein Rückbau, Bestand Ende 2026 kostenlos (Ersatz alter Anlagen nicht bewertet)",
+  "Zubau mit Kosten seines Stützjahres, Annuität bis 2050, Diskontsatz 3 % real",
+  "Keine Gaskraftwerke, keine Wasserstoff-Rückverstromung; fossile Bestandsanlagen nur bis 2040",
+  "Wasserstoffabsatz im Inland fest (50 % Import von Ammoniak und Methanol)",
+  "Kupferplatte, keine Nachbarländer, vollständige Voraussicht"
+ ]
+}

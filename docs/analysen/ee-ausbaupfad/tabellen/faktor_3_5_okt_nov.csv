@@ -1,0 +1,3 @@
+speicher,speicher_twh,ee_twh,last_twh,ungedeckt_twh,ladestand_min_anteil,ladestand_min_zeit,ladestand_ende_anteil,lade_gw_max,entlade_gw_max,abregelung_twh
+speicher_2025,4.7,115.8,82.7,0.829,0.0,2026-11-11 07:15:00+01:00,0.913,112.8,53.0,32.6
+speicher_robust,8.86,115.8,82.7,0.0,0.369,2026-11-12 10:00:00+01:00,0.954,112.8,53.2,31.6
