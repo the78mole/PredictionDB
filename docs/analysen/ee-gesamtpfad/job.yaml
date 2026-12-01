@@ -66,9 +66,45 @@ method:
   ohne: Gaskraftwerke, Wasserstoff-Rückverstromung, Neubau fossiler Anlagen, Nachbarländer
   pruefung_2050: LP über 2021-2025 mit dem Park 2050 als Untergrenze und Kosten 2050; Ergebnis
     ist der Nachrüstbedarf für die schlechteren Wetterjahre
+  nachtrag_kosten:              # Nachtrag 01.12.2026 auf Rückfrage, ausgeführt von kosten.py
+    frage: >
+      Die Kosten sollten unbedingt den fossilen Kosten gegenübergestellt werden und die
+      Gesamtkosten auch Jahr für Jahr aufgetragen. Bitte behalte auch im Blick, dass es ggf.
+      wirtschaftlicher ist, Dünger dort herzustellen, wo Wasserstoff/Ammoniak/Bioethanol
+      hergestellt würde oder werden könnte. Beziehe die Preise für den Import bitte in die
+      Gegenüberstellung mit ein.
+    jahre: 2027 bis 2050, zwischen den Stützjahren linear (2026 = heutiger Stand ohne Zubau)
+    pfad: Annuitäten, Biomethan, fossile Restmengen und Prozesswärme aus tabellen/pfad.csv und
+      energiebilanz.csv; fossile Restmengen und Prozesswärme mit den Preisen des Szenarios neu
+      bewertet; Wasserstoff-Äquivalent, das nicht im Inland entsteht, als grüner Import
+    referenz: kein Zubau nach 2026, gleiche Energiedienstleistungen fossil; Strom aus
+      Gaskraftwerken (50 %), Wärme mit Erdgas, Pkw mit Benzin/Diesel, Wasserstoff grau aus
+      Erdgas; ohne Kapitalkosten fossiler Anlagen (Untergrenze)
+    mengen:
+      grundlast_twh: 465.9                 # Last 2030 abzüglich 25 % Elektrifizierung (pfad.csv)
+      waerme_brennstoff_twh: 522           # ../elektrifizierung-last: 1.715 PJ Gebäude + Hälfte
+                                           # fossile Fernwärme (0,5 x 0,62 x 133 TWh) / 0,9
+      pkw_km: 564.3e9                      # 594 Mrd. km x 0,95 (../elektrifizierung-last)
+      pkw_kwh_km: 0.69                     # KBA 2023: Benzin 7,7 l, Diesel 7,0 l je 100 km
+      biogas_strom_twh: 26.3               # 3,0 GW konstant wie im Pfad
+      h2_aequivalent_voll_twh: 565         # alle Stufen aus ../ee-ausbaupfad (Import + Inland)
+    preise:                                # real, konstant über die Jahre
+      gas_eur_mwh: {p2025: 36.1, p2026: 53.3, p2022: 130.7}     # Weltbank TTF, EZB-Kurs
+      kraftstoff_eur_mwh: {p2025: 75.7, p2026: 114.0, p2022: 119.3}  # Oil Bulletin DE ohne Steuern
+      co2_eur_t: {ohne: 0, mit: {2030: 120, 2035: 160, 2040: 200, 2045: 200, 2050: 200}}
+      import_h2_aequivalent_eur_mwh: [80, 120, 180]   # grünes Ammoniak/Methanol frei Grenze
+      grau_h2_kapital_eur_mwh: 10          # Annahme
+    faktoren:
+      co2_erdgas_t_mwh: 0.202              # UBA
+      co2_kraftstoff_t_mwh: 0.265          # UBA
+      eta_gaskraftwerk: 0.50
+      eta_kessel: 0.90
+      eta_dampfreformer: 0.76
+    inland_grenzkosten: aus ../ee-ausbaupfad/tabellen/kostenoptimum.csv (Stufen 55, 265, 388 TWh)
+    barwert: 3 % real auf 2026
   metrics: [leistung_gw, zubau_gw_a, batterie_twh, elektrolyse_gw, rsoc_gw, fossil_twh,
             abregelung_twh, kosten_mrd_eur_a, nachruestung_2050]
 outputs:
-  tables: [pfad, energiebilanz, pruefung_2050]
-  figures: [pfad_leistung, pfad_energie]
+  tables: [pfad, energiebilanz, pruefung_2050, kosten_jahr, kosten_summe, wasserstoff_preise]
+  figures: [pfad_leistung, pfad_energie, kosten_jahr, kosten_jahr_aufteilung, wasserstoff_preise]
 schedule: once
