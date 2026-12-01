@@ -1,0 +1,10 @@
+variante,verfahren,faktor,wind_pv_gw_installiert,faktor_auf_park_heute,wind_pv_twh,last_twh,speicher_twh,abregelung_twh,abregelung_anteil_wind_pv,verluste_twh,ueberschuss_twh,ueberschuss_anteil_wind_pv,lade_gw_max,entlade_gw_max,vollzyklen,ladestand_min_anteil,faktor_de,de_wind_pv_gw,faktor_de_auf_park_heute,sekunden
+gemeinsam_kupferplatte,greedy,3.488,1286.8,3.169,1652.1,1751.2,33.58,274.3,0.166,27.3,301.6,0.183,220.2,157.0,5.0,0.007,3.488,612.3,2.975,
+gemeinsam_kupferplatte_kernkraft,greedy,2.054,757.7,1.866,972.8,1751.2,33.58,95.2,0.098,18.6,113.7,0.117,118.9,106.8,3.4,0.0,2.054,360.5,1.752,
+gemeinsam_kupferplatte_wasser_flexibel,lp,3.328,1227.9,3.024,1576.5,1751.2,33.58,,,,225.9,0.143,,,,,3.328,584.3,2.839,5.6
+gemeinsam_kuppelleistung_wasser_flexibel,lp,5.008,1847.6,4.549,2372.0,1751.2,33.58,,,,1021.1,0.43,,,,,5.008,879.1,4.271,834.2
+je_land_kupferplatte_wasser_flexibel,lp,je_land,1181.4,2.909,1550.1,1751.2,33.58,,,,199.5,0.129,,,,,2.051,360.1,1.749,8.3
+je_land_kuppelleistung,lp,je_land,1447.9,3.565,1729.1,1751.2,33.58,,,,378.5,0.219,,,,,2.271,398.6,1.937,584.5
+je_land_kuppelleistung_wasser_flexibel,lp,je_land,1435.3,3.534,1701.5,1751.2,33.58,,,,350.9,0.206,,,,,2.339,410.5,1.994,820.9
+je_land_kuppelleistung_wasser_flexibel_kernkraft,lp,je_land,879.8,2.166,1007.2,1751.2,33.58,,,,148.1,0.147,,,,,2.051,360.1,1.749,1030.9
+kontrolle_de_allein_lp,lp,2.66,,,,,,,,,,,,,,,2.66,,,

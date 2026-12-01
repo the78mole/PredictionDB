@@ -1,0 +1,29 @@
+kennzahl,wert
+von,2026-10-01 00:00:00+02:00
+bis,2026-12-01 00:00:00+01:00
+viertelstunden,5860
+faktor_park,2.661
+skalierung_solar,2.191
+skalierung_wind_onshore,2.42
+skalierung_wind_offshore,2.157
+wind_pv_gw_installiert,467.1
+last_twh,82.72
+ee_ist_twh,43.08
+ee_szenario_twh,89.9
+speicher_twh,8.93
+wirkungsgrad,0.86
+ladestand_start_anteil,1.0
+ladestand_ende_anteil,0.364
+ladestand_min_anteil,0.0
+ladestand_min_zeit,2026-11-12 06:15:00+01:00
+lade_gw_max,93.9
+entlade_gw_max,55.9
+laden_twh,13.2
+entladen_twh,16.62
+abregelung_twh,10.74
+ungedeckt_twh,0.139
+ungedeckt_viertelstunden,37
+last_gw_max,76.4
+faktor_noetig_okt_nov,2.696
+speicher_noetig_twh_bei_faktor,9.08
+ungedeckt_gw_max,30.8
