@@ -384,6 +384,9 @@ def annahmen(fall: Fall, variante: str, *, e_batt: float = 55.0, el: float = 900
         bio_fix_mrd_eur_a=biomethan_fix(zufluss, bio_eur) if zufluss else 0.0,
         bev_tag=fall.tag if elektr else None, bev_tag_gwh=fall.bev_tag_gwh if elektr else None,
         bev_max_gw=100.0,
+        # Strafkosten machen das LP immer lösbar; das Innere-Punkte-Verfahren meldete bei festem
+        # Wasserstoffabsatz sonst fälschlich "Infeasible" (mit Schlupf: null ungedeckt)
+        ungedeckt_eur_mwh=10000.0,
     )  # fmt: skip
     return a, fest
 
@@ -423,6 +426,7 @@ def zeile(name: str, fall: Fall, r: dict[str, Any], **extra: Any) -> dict[str, A
         "waerme_twh": round(float(sd["waerme"].sum()) / 1000 / n, 1),
         "abregelung_twh": round(float(sd["abregelung"].sum()) / 1000 / n, 1),
         "fossil_twh": round(float(sd["fossil"].sum()) / 1000 / n, 1),
+        "ungedeckt_twh": round(float(sd["ungedeckt"].sum()) / 1000 / n, 3),
         "fossil_gw_max": round(float(sd["fossil"].max()), 1),
         "kosten_mrd_eur_a": round(r["kosten_gesamt"], 1),
         "erloese_mrd_eur_a": round(-erloes, 1),

@@ -68,6 +68,8 @@ method:
     verfahren: lineares Kostenminimum (HiGHS, Innere-Punkte-Verfahren), Leistung und Fahrplan
       gemeinsam, vollständige Voraussicht, alle Wetterjahre 2021-2025 hintereinander, zyklisch
     ohne: Gaskraftwerke, Wasserstoff-Rückverstromung, fossile Erzeugung
+    fehlmengen: ungedeckte Last erlaubt mit 10000 EUR/MWh Strafkosten (macht das LP numerisch
+      robust, Ergebnis wird ausgewiesen)
     bausteine:
       wind_pv: Untergrenze Bestand Ende 2026 (PV 121,7, an Land 72,5, auf See 11,7 GW),
         Obergrenze PV 1000 (Annahme; Agri-PV allein 500 GW laut ISE 2025), an Land 200 (Annahme
