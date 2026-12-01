@@ -1,0 +1,66 @@
+# Auftrag nach docs/ARCHITEKTUR.md 7.9; ausgeführt von auswertung.py im selben Ordner
+id: ee-gesamtpfad
+title: Optimaler Ausbaupfad bis 2050 mit allen Flexibilitätsoptionen
+question: >
+  Erstelle noch eine separate Analyse, die alle unsere vorherigen Optionen sinnvoll mischt und
+  berechne daraus den optimalen Ausbaupfad bis 2045 oder 2050. (Optionen aus
+  ../ee-vollversorgung-speicher, ../ee-vollversorgung-rohstoffe und ../ee-ausbaupfad sowie dem
+  Gespräch vom 01.12.2026: keine Gaskraftwerke, Batterien, Biomethan im Gasnetz, reversible
+  Biogasanlagen, Elektrolyse für die Wasserstoff-Eigenversorgung bei 50 % Import von Ammoniak
+  und Methanol, flexible Prozesswärme, E-Autos und Wärmepumpen.)
+requested_by: Maulwurf
+kind: custom                   # lineares Kostenminimum über mehrere Stützjahre (Pfadoptimierung)
+inputs:
+  energy_charts:               # gleicher Cache wie ../ee-vollversorgung-speicher (abruf.py dort)
+    endpoints: [public_power, installed_power]
+    land: de
+    jahre: [2021, 2022, 2023, 2024, 2025]
+  modell: ../ee-ausbaupfad/modell.py          # LP-Bausteine je Stützjahr
+  bausteine: ../ee-ausbaupfad/auswertung.py   # Zeitreihen, Kostensätze, Biomethan, Elektrifizierung
+  manual:                      # Annahmen und Quellen je Wert im README
+    capex_eur_kw:              # real, Anschaffung im jeweiligen Stützjahr
+      # 2035 wie ../ee-ausbaupfad (ISE 2024, Lernkurve Natrium-Ionen, IEA GHR 2025), übrige
+      # Jahre eigene Fortschreibung; ISE 2024: PV-Freifläche 2045 bestenfalls unter 460 EUR/kW
+      pv:            {2030: 720, 2035: 650, 2040: 590, 2045: 540, 2050: 510}
+      wind_onshore:  {2030: 1550, 2035: 1450, 2040: 1400, 2045: 1350, 2050: 1300}
+      wind_offshore: {2030: 2700, 2035: 2500, 2040: 2400, 2045: 2300, 2050: 2200}
+      batt_e:        {2030: 70, 2035: 55, 2040: 48, 2045: 44, 2050: 40}      # EUR/kWh
+      elektrolyse:   {2030: 1300, 2035: 900, 2040: 750, 2045: 650, 2050: 600}
+      rsoc:          {2030: 4000, 2035: 2500, 2040: 1800, 2045: 1500, 2050: 1300}   # Annahme
+    zubau_max_gw_a:            # Annahmen zur Bau- und Fertigungsgeschwindigkeit
+      pv: 30                   # Rekord 2024 rund 17 GW
+      wind_onshore: 10         # EEG-Pfad 2030 rund 10 GW je Jahr
+      wind_offshore: 5         # WindSeeG 30 GW 2030 -> 70 GW 2045
+      batt_e_gwh: 300
+      elektrolyse: 20
+      rsoc: {2030: 0.25, 2035: 1.0, 2040: 2.0, 2045: 3.0, 2050: 3.0}   # Reverion-Fabrik 0,25 GW/a
+    wasserstoff_inland_twh:    # 50 % Import von Ammoniak und Methanol, Kerosin im Inland
+      {2030: 30, 2035: 100, 2040: 220, 2045: 388, 2050: 388}
+    elektrifizierung_anteil: {2030: 0.25, 2035: 0.50, 2040: 0.75, 2045: 1.0, 2050: 1.0}
+    fossil_bestand:            # Bestandskraftwerke, nur bis 2040, kein Neubau
+      grenzkosten_eur_mwh: {2030: 108, 2035: 124, 2040: 140, 2045: null, 2050: null}
+      leistung_gw: {2030: 100, 2035: 80, 2040: 60, 2045: 0, 2050: 0}
+    diskontsatz_real: 0.03     # zwischen den Stützjahren
+method:
+  stuetzjahre: [2030, 2035, 2040, 2045, 2050]
+  jahre_je_stuetzjahr: {2030: 4, 2035: 5, 2040: 5, 2045: 5, 2050: 5}
+  wetter: 2025 für jedes Stützjahr (stündlich); Prüfung des Parks 2050 gegen 2021-2025
+  verfahren: ein gemeinsames LP über alle Stützjahre (vollständige Voraussicht); je Stützjahr die
+    Bausteine aus ../ee-ausbaupfad/modell.py; Leistung = Bestand Ende 2026 + Zubau seit 2027,
+    kein Rückbau, Zubau je Stützjahr höchstens Rate x Jahre; Zubau wird mit den Kosten seines
+    Stützjahres bewertet und ab dann in jedem Stützjahr mit der Annuität bezahlt; Betrieb je
+    Stützjahr x Jahre, abgezinst mit 3 % auf 2026
+  bausteine: Wind, PV (Flächengrenzen wie ../ee-ausbaupfad), Natrium-Ionen-Batterie,
+    Biomethan im Gasnetz mit BHKW-Bestand 9,6 GW (40 %), reversible Festoxidzellen (74 % Strom,
+    60 % Strom zu Methan, CO2 aus Biogas als Grenze), Elektrolyse mit festem Wasserstoffabsatz
+    im Inland, Kavernenspeicher, Prozesswärme bis 50 GW (Wert 60 EUR/MWh), Wärmepumpen und
+    E-Autos (im Tag frei) nach Elektrifizierungsanteil
+  ohne: Gaskraftwerke, Wasserstoff-Rückverstromung, Neubau fossiler Anlagen, Nachbarländer
+  pruefung_2050: LP über 2021-2025 mit dem Park 2050 als Untergrenze und Kosten 2050; Ergebnis
+    ist der Nachrüstbedarf für die schlechteren Wetterjahre
+  metrics: [leistung_gw, zubau_gw_a, batterie_twh, elektrolyse_gw, rsoc_gw, fossil_twh,
+            abregelung_twh, kosten_mrd_eur_a, nachruestung_2050]
+outputs:
+  tables: [pfad, energiebilanz, pruefung_2050]
+  figures: [pfad_leistung, pfad_energie]
+schedule: once

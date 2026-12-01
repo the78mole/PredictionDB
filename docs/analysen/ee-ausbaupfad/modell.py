@@ -21,7 +21,7 @@ from scipy import sparse
 
 # Reihenfolge der Kapazitätsvariablen
 KAP = ["pv", "wind_onshore", "wind_offshore", "batt_e", "batt_p", "elektrolyse", "h2_gt",
-       "h2_gud", "h2_speicher", "waerme", "h2_absatz", "bhkw"]  # fmt: skip
+       "h2_gud", "h2_speicher", "waerme", "h2_absatz", "bhkw", "rsoc"]  # fmt: skip
 # Stundenvariablen
 STD = [
     "laden",
@@ -38,6 +38,7 @@ STD = [
     "gasnetz",
     "bev",
     "p2g",
+    "rsoc_strom",
 ]
 
 
@@ -67,6 +68,8 @@ class Annahmen:
     eta_bhkw: float = 0.40  # Gas -> Strom (BHKW 0,40; reversible Festoxidzelle 0,74)
     p2g: bool = False  # Strom -> Methan in derselben Anlage (reversibel)
     eta_p2g: float = 0.60  # Strom -> Methan (Heizwert)
+    rsoc: bool = False  # reversible Festoxidzellen als eigener Baustein neben dem BHKW-Bestand
+    eta_rsoc: float = 0.742  # Gas -> Strom der reversiblen Zelle
     p2g_methan_max_gwh_a: float = 0.0  # Grenze durch das CO2 aus dem Biogas
     bio_fix_mrd_eur_a: float = 0.0  # Aufbereitung und Einspeisung (feste Jahreskosten)
     bev_tag: np.ndarray | None = None  # Tagesnummer je Stunde (0, 1, ...)
@@ -84,12 +87,35 @@ def kostensaetze(p: dict[str, Any]) -> dict[str, float]:
     return k
 
 
+@dataclass
+class LP:
+    """Aufgestelltes Modell: Kosten, Grenzen, Matrix (spaltenweise) und Lage der Variablen."""
+
+    c: np.ndarray
+    lb: np.ndarray
+    ub: np.ndarray
+    a: sparse.csc_matrix
+    rlo: np.ndarray
+    rhi: np.ndarray
+    ik: dict[str, int]
+    off: dict[str, int]
+    T: int
+    jahre: float
+
+
 def loese(
     profile: dict[str, np.ndarray], last: np.ndarray, fest: np.ndarray, a: Annahmen
 ) -> dict[str, Any]:
     """Kostenminimum. ``profile`` je Technik in GW je GW Leistung (stündlich)."""
-    import highspy  # type: ignore[import-not-found,import-untyped,unused-ignore]
+    m = baue(profile, last, fest, a)
+    status, xv, sek = highs(m.c, m.lb, m.ub, m.a, m.rlo, m.rhi)
+    aus = auswerten(m, xv, a)
+    aus |= {"status": status, "sekunden": sek, "variablen": len(m.c), "zeilen": m.a.shape[0]}
+    return aus
 
+
+def baue(profile: dict[str, np.ndarray], last: np.ndarray, fest: np.ndarray, a: Annahmen) -> LP:
+    """Stellt das LP für einen Zeitraum auf (ohne es zu lösen)."""
     T = len(last)
     jahre = T / 8760
     nk = len(KAP)
@@ -103,8 +129,8 @@ def loese(
     # Kapazitäten: Jahreskosten x Jahre, EUR -> Mrd. EUR (GW x 1e6 kW)
     skal = 1e6 / 1e9 * jahre
     for name in ("pv", "wind_onshore", "wind_offshore", "elektrolyse", "h2_gt", "h2_gud", "waerme",
-                 "bhkw"):  # fmt: skip
-        c[ik[name]] = k[name] * skal
+                 "bhkw", "rsoc"):  # fmt: skip
+        c[ik[name]] = k.get(name, 0.0) * skal
     c[ik["batt_e"]] = k["batt_e"] * skal  # je kWh
     c[ik["batt_p"]] = k["batt_p"] * skal
     c[ik["h2_speicher"]] = k["h2_speicher"] * skal  # je kWh H2
@@ -125,7 +151,10 @@ def loese(
     ub[off["waerme"] : off["waerme"] + T] = a.waerme_max_gw
     ub[off["fossil"] : off["fossil"] + T] = a.fossil_max_gw
     ub[off["bev"] : off["bev"] + T] = a.bev_max_gw if a.bev_tag_gwh is not None else 0.0
-    ub[off["p2g"] : off["p2g"] + T] = np.inf if a.p2g else 0.0
+    ub[off["p2g"] : off["p2g"] + T] = np.inf if (a.p2g or a.rsoc) else 0.0
+    if not a.rsoc:
+        ub[ik["rsoc"]] = 0.0
+        ub[off["rsoc_strom"] : off["rsoc_strom"] + T] = 0.0
     for name in a.aus:
         if name in ik:
             ub[ik[name]] = 0.0
@@ -169,15 +198,18 @@ def loese(
            (kap("wind_offshore"), profile["wind_offshore"]), (s("entladen"), 1.0), (s("gt"), 1.0),
            (s("gud"), 1.0), (s("fossil"), 1.0), (s("laden"), -1.0), (s("el"), -1.0),
            (s("bio"), 1.0), (s("waerme"), -1.0), (s("abregelung"), -1.0), (s("bev"), -1.0),
-           (s("p2g"), -1.0)],
+           (s("p2g"), -1.0), (s("rsoc_strom"), 1.0)],
           last - fest, last - fest, T)  # fmt: skip
     # Gasnetz (Gas, Heizwert): g_t - g_{t-1} + bio_t / eta_bhkw - eta_p2g p2g_t = Zufluss
     zu = np.full(T, a.bio_zufluss_gw)
     block([(s("gasnetz"), 1.0), (off["gasnetz"] + vor, -1.0), (s("bio"), 1 / a.eta_bhkw),
-           (s("p2g"), -a.eta_p2g)], zu, zu, T)  # fmt: skip
+           (s("p2g"), -a.eta_p2g), (s("rsoc_strom"), 1 / a.eta_rsoc)], zu, zu, T)  # fmt: skip
     # Reversible Anlage: Strom- und Gasbetrieb teilen sich die Leistung
-    if a.p2g:
-        block([(s("bio"), 1.0), (s("p2g"), 1.0), (kap("bhkw"), -1.0)], -inf, null, T)
+    if a.p2g or a.rsoc:
+        if a.p2g:
+            block([(s("bio"), 1.0), (s("p2g"), 1.0), (kap("bhkw"), -1.0)], -inf, null, T)
+        else:
+            block([(s("rsoc_strom"), 1.0), (s("p2g"), 1.0), (kap("rsoc"), -1.0)], -inf, null, T)
         # Methan aus Strom begrenzt durch das CO2 des Biogases
         rows.append(np.full(T, r))
         cols.append(s("p2g"))
@@ -210,6 +242,19 @@ def loese(
     a_m = sparse.csc_matrix(
         (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(r, n)
     )
+    return LP(c, lb, ub, a_m, np.concatenate(rlo), np.concatenate(rhi), ik, off, T, jahre)
+
+
+def highs(
+    c: np.ndarray, lb: np.ndarray, ub: np.ndarray, a_m: sparse.csc_matrix, rlo: np.ndarray,
+    rhi: np.ndarray,
+) -> tuple[str, np.ndarray, float]:  # fmt: skip
+    """Löst min c x mit rlo <= A x <= rhi, lb <= x <= ub (HiGHS, Innere-Punkte-Verfahren)."""
+    import highspy  # type: ignore[import-not-found,import-untyped,unused-ignore]
+
+    n = len(c)
+    r = a_m.shape[0]
+    a_m = sparse.csc_matrix(a_m)
     t0 = time.time()
     hs = highspy.Highs()
     hs.setOptionValue("output_flag", False)
@@ -222,8 +267,8 @@ def loese(
     lp.col_cost_ = c
     lp.col_lower_ = lb
     lp.col_upper_ = ub
-    lp.row_lower_ = np.concatenate(rlo)
-    lp.row_upper_ = np.concatenate(rhi)
+    lp.row_lower_ = rlo
+    lp.row_upper_ = rhi
     lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
     lp.a_matrix_.start_ = a_m.indptr
     lp.a_matrix_.index_ = a_m.indices
@@ -241,8 +286,13 @@ def loese(
     if status != "Optimal":
         raise RuntimeError(f"HiGHS: {status}")
     xv = np.asarray(hs.getSolution().col_value)
-    aus: dict[str, Any] = {"status": status, "sekunden": round(time.time() - t0, 1),
-                           "variablen": n, "zeilen": r, "jahre": jahre}  # fmt: skip
+    return status, xv, round(time.time() - t0, 1)
+
+
+def auswerten(m: LP, xv: np.ndarray, a: Annahmen) -> dict[str, Any]:
+    """Leistungen, Fahrpläne und Kosten je Jahr (Mrd. EUR) aus der Lösung eines Zeitraums."""
+    c, ik, off, T, jahre = m.c, m.ik, m.off, m.T, m.jahre
+    aus: dict[str, Any] = {"jahre": jahre}
     aus["kap"] = {name: float(xv[ik[name]]) for name in KAP}
     aus["std"] = {name: xv[off[name] : off[name] + T] for name in STD}
     # Kosten je Jahr in Mrd. EUR
@@ -254,5 +304,5 @@ def loese(
         float(c[off["waerme"] : off["waerme"] + T] @ aus["std"]["waerme"]) / jahre
     )
     aus["kosten"]["biomethan_fix"] = a.bio_fix_mrd_eur_a
-    aus["kosten_gesamt"] = float(c @ xv) / jahre + a.bio_fix_mrd_eur_a
+    aus["kosten_gesamt"] = float(c @ xv[: len(c)]) / jahre + a.bio_fix_mrd_eur_a
     return aus
