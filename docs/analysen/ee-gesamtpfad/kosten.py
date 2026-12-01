@@ -97,7 +97,7 @@ def rechne() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     waerme_pfad = interp([0, *b.prozesswaerme_twh])
     co2_mit = interp([pr["co2_eur_t"]["mit"][2030], *pr["co2_eur_t"]["mit"].values()])
     waerme_brennstoff = elektr * me["waerme_brennstoff_twh"]
-    pkw_brennstoff = elektr * me["pkw_km"] * me["pkw_kwh_km"] / 1e9
+    pkw_brennstoff = elektr * float(me["pkw_km"]) * me["pkw_kwh_km"] / 1e9
 
     zeilen = []
     for szen in pr["gas_eur_mwh"]:
@@ -141,7 +141,9 @@ def rechne() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     summen = []
     for (szen, co2_name, imp), g in d.groupby(["preise", "co2", "import_eur_mwh"], sort=False):
         f = (1 + rate) ** -(g.jahr - 2026)
-        neg = g[g.differenz_mrd_eur < 0]
+        teurer = g[g.differenz_mrd_eur >= 0].jahr
+        # erstes Jahr, ab dem der Pfad in jedem folgenden Jahr günstiger ist
+        ab = 2027 if teurer.empty else int(teurer.max()) + 1
         summen.append({
             "preise": szen, "co2": co2_name, "import_eur_mwh": imp,
             "pfad_summe_mrd_eur": round(g.pfad_mrd_eur.sum(), 0),
@@ -150,7 +152,8 @@ def rechne() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
             "fossil_barwert_mrd_eur": round((g.fossil_mrd_eur * f).sum(), 0),
             "pfad_2050_mrd_eur": float(g[g.jahr == 2050].pfad_mrd_eur.iloc[0]),
             "fossil_2050_mrd_eur": float(g[g.jahr == 2050].fossil_mrd_eur.iloc[0]),
-            "pfad_guenstiger_ab": int(neg.jahr.min()) if len(neg) else None,
+            "pfad_dauerhaft_guenstiger_ab": ab if ab <= 2050 else None,
+            "jahre_pfad_guenstiger": int((g.differenz_mrd_eur < 0).sum()),
         })  # fmt: skip
     s = pd.DataFrame(summen)
 
@@ -170,7 +173,7 @@ def rechne() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
 
     info = {"ee_bestand_twh": {k: round(v, 1) for k, v in best.items()},
             "fossil_referenz_strom_twh": round(fossil_ref, 1),
-            "pkw_brennstoff_voll_twh": round(me["pkw_km"] * me["pkw_kwh_km"] / 1e9, 1)}  # fmt: skip
+            "pkw_brennstoff_voll_twh": round(float(me["pkw_km"]) * me["pkw_kwh_km"] / 1e9, 1)}  # fmt: skip
     return d, s, wp, info
 
 
