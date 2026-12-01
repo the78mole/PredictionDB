@@ -137,5 +137,35 @@
   "Keine Gaskraftwerke, keine Wasserstoff-Rückverstromung; fossile Bestandsanlagen nur bis 2040",
   "Wasserstoffabsatz im Inland fest (50 % Import von Ammoniak und Methanol)",
   "Kupferplatte, keine Nachbarländer, vollständige Voraussicht"
- ]
+ ],
+ "kosten_py": {
+  "gestartet": "2026-12-01T18:09:00+00:00",
+  "beendet": "2026-12-01T18:09:01+00:00",
+  "git_commit": "7dce0e95f60260b21246ec4c67bd22cb0a1b39c5",
+  "job_sha256": "35732c20ca399fecb4d5cd42784acb3cb208e4f7d415c3878f788d01d1f25223",
+  "jahre": [
+   2027,
+   2050
+  ],
+  "zeilen_kosten_jahr": 432,
+  "tabellen": [
+   "kosten_jahr",
+   "kosten_summe",
+   "wasserstoff_preise"
+  ],
+  "grafiken": [
+   "kosten_jahr",
+   "kosten_jahr_aufteilung",
+   "wasserstoff_preise"
+  ],
+  "ee_bestand_twh": {
+   "pv": 85.2,
+   "wind_onshore": 115.6,
+   "wind_offshore": 32.2,
+   "wasser_rest_biomasse": 26.6,
+   "biogas": 26.3
+  },
+  "fossil_referenz_strom_twh": 180.0,
+  "pkw_brennstoff_voll_twh": 389.4
+ }
 }
