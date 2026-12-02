@@ -1,0 +1,46 @@
+# Auftrag nach docs/ARCHITEKTUR.md 7.9; ausgeführt von auswertung.py im selben Ordner
+id: prognosefehler-2026-12-03
+title: Prognosefehler der Champion-Prognose für Donnerstag, 03.12.2026
+question: >
+  Erstelle bitte eine Analyse, warum wir für morgen (Donnerstag, 03.12.2026) so sehr
+  daneben lagen. Schaue auch bitte, ob Du Nachrichten dazu findest, die Erklärungen liefern.
+requested_by: Maulwurf
+kind: custom
+inputs:
+  liefertag: 2026-12-03
+  prognose:                        # eigene tägliche Champion-Prognose, CC BY 4.0
+    quelle: https://the78mole.github.io/PredictionDB/prognose/de_lu/
+    datei_d2: 2026-12-01.json      # Ausgabe 01.12. 13 UTC, letzte vor der Auktion am 02.12.
+    datei_d3: 2026-11-30.json
+    datei_d1: 2026-12-02.json      # nach der Auktion: nur Wind/Last/PV als Prognose verwendet
+    verlauf: index.json            # alle Ausgaben seit 22.11. für die Trefferbilanz D+2
+  smard:                           # CC BY 4.0, Bundesnetzagentur | SMARD.de, Stundenwerte
+    reihen: {preis: 4169/DE-LU, last_prognose: 411/DE, residuallast_prognose: 4362/DE,
+             wind_onshore_prognose: 123/DE, wind_offshore_prognose: 3791/DE,
+             pv_prognose: 125/DE, last: 410/DE, wind_onshore: 4067/DE,
+             wind_offshore: 1225/DE, pv: 4068/DE}
+    historie_ab: 2021-01-01        # nur preis und residuallast_prognose; übrige ab 2026-10-01
+    sonst_ab: 2026-10-01
+  energy_charts:                   # CC BY 4.0, Energy-Charts.info (Fraunhofer ISE)
+    uenb_prognose_liefertag: [wind_onshore, wind_offshore, load]   # public_power_forecast, day-ahead
+    preise_nachbarn: [AT, BE, CH, CZ, DK1, DK2, FR, IT-North, NL, NO2, PL, SE4]
+    preise_zeitraum: {von: 2026-12-01, bis: 2026-12-03}
+  manual:
+    nachrichten: README.md, Abschnitt "Nachrichten" (Quelle je Aussage verlinkt)
+method:
+  vergleich: P50 der Champion-Prognose D+2 und D+3 gegen Day-Ahead-Ergebnis, je Stunde und
+    Tagesmittel (MAE, Bias, Spitze)
+  eingaenge: Modellwerte Wind on/offshore, PV, Last (Tagesmittel und je Stunde) der Ausgaben D+2
+    und D+1 gegen die ÜNB-Day-Ahead-Prognose für den Liefertag; Residuallast = Last - Wind - PV
+  trefferbilanz: alle Pages-Ausgaben seit 22.11., D+2 Preis gegen Ist, Modellwind gegen Ist-Wind
+  preiskurve: Stundenpreis je 5-GW-Klasse der ÜNB-Residuallastprognose seit 28.10.2026 (Gasregime),
+    Häufigkeit von Stunden ab 55 GW seit 2021
+  kontrafaktisch: Preis aus der Ist-Kurve seit 28.10. (Median je Klasse) einmal mit ÜNB-Wind,
+    einmal mit Modellwind; Anteil des Fehlers durch Wind und durch die Kurve
+  nachbarn: Tagesmittel Day-Ahead je Zone 01.-03.12., Abstand zu DE-LU
+  metrics: [tagesmittel, mae, bias, max]
+outputs:
+  tables: [zusammenfassung, stunden_03_12, eingaenge, trefferbilanz_d2, preis_je_residuallast,
+           hohe_residuallast_jahre, kontrafaktisch, nachbarpreise]
+  figures: [stunden_03_12, trefferbilanz_d2, preis_je_residuallast]
+schedule: once
