@@ -26,7 +26,7 @@ inputs:
     preise_nachbarn: [AT, BE, CH, CZ, DK1, DK2, FR, IT-North, NL, NO2, PL, SE4]
     preise_zeitraum: {von: 2026-12-01, bis: 2026-12-03}
   manual:
-    nachrichten: README.md, Abschnitt "Nachrichten" (Quelle je Aussage verlinkt)
+    nachrichten: manuell/nachrichten.csv   # Quelle und URL je Wert, im README Abschnitt "Nachrichten"
 method:
   vergleich: P50 der Champion-Prognose D+2 und D+3 gegen Day-Ahead-Ergebnis, je Stunde und
     Tagesmittel (MAE, Bias, Spitze)
@@ -41,6 +41,6 @@ method:
   metrics: [tagesmittel, mae, bias, max]
 outputs:
   tables: [zusammenfassung, stunden_03_12, eingaenge, trefferbilanz_d2, preis_je_residuallast,
-           hohe_residuallast_jahre, kontrafaktisch, nachbarpreise]
+           hohe_residuallast_jahre, kontrafaktisch, nachbarpreise, nachrichten]
   figures: [stunden_03_12, trefferbilanz_d2, preis_je_residuallast]
 schedule: once

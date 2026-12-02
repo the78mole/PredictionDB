@@ -13,6 +13,7 @@ Teile übernommen aus ``../samstagspreis-2026-11-07/daten.py``.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -39,12 +40,32 @@ def _get(url: str, params: dict[str, str] | None = None) -> httpx.Response:
         except httpx.TransportError:
             time.sleep(5 * (versuch + 1))
             continue
-        if r.status_code in (429, 502, 503):
+        if r.status_code in (429, 500, 502, 503, 504):
             time.sleep(10 * (versuch + 1))
             continue
         r.raise_for_status()
         return r
     raise RuntimeError(f"{url}: kein Abruf nach 6 Versuchen")
+
+
+PAGES_DATEI = re.compile(r"^(index|latest|\d{4}-\d{2}-\d{2})\.json$")
+
+
+def _schreibe_json(datei: Path, text: str) -> None:
+    """Prüft das JSON und ersetzt die Cache-Datei atomar (kein halber Stand nach Abbruch)."""
+    json.loads(text)
+    datei.parent.mkdir(parents=True, exist_ok=True)
+    tmp = datei.with_name(f".{datei.name}.tmp")
+    tmp.write_text(text)
+    tmp.replace(datei)
+
+
+def _lies_json(datei: Path) -> Any | None:
+    """Gecachte Datei oder ``None``, wenn sie fehlt oder kein gültiges JSON ist."""
+    try:
+        return json.loads(datei.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
 
 
 def smard_reihe(fid: int, region: str, von: str, bis: str, cache: Path) -> pd.Series:
@@ -62,10 +83,13 @@ def smard_reihe(fid: int, region: str, von: str, bis: str, cache: Path) -> pd.Se
         if b1 <= start or b0 >= ende:
             continue
         datei = ordner / f"{st}.json"
-        if i >= len(stamps) - 2 or not datei.exists():  # jüngste Blöcke werden noch ergänzt
+        roh = _lies_json(datei)
+        if i >= len(stamps) - 2 or roh is None:  # jüngste Blöcke werden noch ergänzt
             url = f"{SMARD}/{fid}/{region}/{fid}_{region}_hour_{st}.json"
-            datei.write_text(_get(url).text)
-        werte = json.loads(datei.read_text())["series"]
+            text = _get(url).text
+            _schreibe_json(datei, text)
+            roh = json.loads(text)
+        werte = roh["series"]
         teile.append(pd.DataFrame(werte, columns=["ms", "wert"]))
     df = pd.concat(teile).dropna().drop_duplicates("ms")
     idx = pd.to_datetime(df.ms, unit="ms", utc=True).dt.tz_convert(TZ)
@@ -74,10 +98,11 @@ def smard_reihe(fid: int, region: str, von: str, bis: str, cache: Path) -> pd.Se
 
 
 def _ec_json(pfad: str, params: dict[str, str], datei: Path) -> dict[str, Any]:
-    if not datei.exists():
-        datei.parent.mkdir(parents=True, exist_ok=True)
-        datei.write_text(_get(f"{EC}/{pfad}", params).text)
-    out: dict[str, Any] = json.loads(datei.read_text())
+    out: dict[str, Any] | None = _lies_json(datei)
+    if out is None:
+        text = _get(f"{EC}/{pfad}", params).text
+        _schreibe_json(datei, text)
+        out = json.loads(text)
     return out
 
 
@@ -114,11 +139,14 @@ def ec_uenb_prognose(typ: str, von: str, bis: str, cache: Path) -> pd.Series:
 
 def pages_json(datei: str, cache: Path, neu: bool = False) -> dict[str, Any]:
     """Eine Pages-Datei der täglichen Prognose (``index.json`` oder ``JJJJ-MM-TT.json``)."""
+    if not PAGES_DATEI.fullmatch(datei):  # Dateinamen kommen teils aus index.json
+        raise ValueError(f"unerwarteter Pages-Dateiname: {datei!r}")
     ziel = cache / "pages" / datei
-    if neu or not ziel.exists():
-        ziel.parent.mkdir(parents=True, exist_ok=True)
-        ziel.write_text(_get(f"{PAGES}/{datei}").text)
-    out: dict[str, Any] = json.loads(ziel.read_text())
+    out: dict[str, Any] | None = None if neu else _lies_json(ziel)
+    if out is None:
+        text = _get(f"{PAGES}/{datei}").text
+        _schreibe_json(ziel, text)
+        out = json.loads(text)
     return out
 
 

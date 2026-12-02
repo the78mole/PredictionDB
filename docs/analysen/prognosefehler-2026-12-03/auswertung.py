@@ -149,6 +149,12 @@ def main() -> None:
             "pv_modell": m2.pv,
         }
     )
+    # Tageskennzahlen nur bei voller Stundenabdeckung (sonst wäre das Mittel ein Teilmittel)
+    soll = int((lt_ts + pd.Timedelta(days=1) - lt_ts) / pd.Timedelta(hours=1))
+    pflicht = ["ist", "p50_d2", "p10_d2", "p90_d2", "p50_d3", "last_uenb", "wind_uenb", "pv_uenb"]
+    luecken = {c: soll - int(st[c].notna().sum()) for c in pflicht}
+    if len(st) != soll or any(luecken.values()):
+        raise RuntimeError(f"Liefertag unvollständig ({len(st)} von {soll} Stunden): {luecken}")
     st["residual_uenb"] = st.last_uenb - st.wind_uenb - st.pv_uenb
     # gleiche Last (ÜNB), nur Wind und PV des Modells: was das Modell an Residuallast „sah“
     st["residual_modellwind"] = st.last_uenb - st.wind_modell - st.pv_modell
@@ -295,8 +301,14 @@ def main() -> None:
     )
     zonen = ["DE-LU", *ec["preise_nachbarn"]]
     np_zeilen = []
+    abdeckung_nachbarn: dict[str, Any] = {}
     for z in zonen:
         s, _ = ec_preis(z, nv, nb, cache)
+        abdeckung_nachbarn[z] = {
+            "von": str(s.dropna().index.min()),
+            "bis": str(s.dropna().index.max()),
+            "stunden": int(s.notna().sum()),
+        }
         tm = s.groupby(s.index.date).mean()
         zeile: dict[str, Any] = {"zone": z}
         for dd, v in tm.items():
@@ -307,6 +319,12 @@ def main() -> None:
     nachbarn["abstand_de_03_12"] = nachbarn[lt] - nachbarn.loc["DE-LU", lt]
     nachbarn["anstieg_02_03"] = nachbarn[lt] - nachbarn[vortag]
     nachbarn.round(1).to_csv(TAB / "nachbarpreise.csv")
+
+    # ---- Nachrichten (von Hand übernommen, Quelle je Wert) ------------------------------
+    nachr = pd.read_csv(ORDNER / "manuell" / "nachrichten.csv")
+    if nachr[["wert", "quelle", "url"]].isna().any().any():
+        raise RuntimeError("manuell/nachrichten.csv: Wert ohne Quelle")
+    nachr.to_csv(TAB / "nachrichten.csv", index=False)
 
     # ---- Zusammenfassung ----------------------------------------------------------------
     zus = {
@@ -461,8 +479,13 @@ def main() -> None:
             str(pr["datei_d1"]): sha(cache / "pages" / str(pr["datei_d1"])),
         },
         "gegenprobe_tagesmittel_energy_charts": float(tag(ec_de, lt).mean()),
-        "zonen_nachbarn": zonen,
+        "zeitraum_nachbarn_angefragt": [nv, nb],
+        "abdeckung_nachbarn": abdeckung_nachbarn,
+        "zeitraum_gasregime": [str(reg.index.min()), str(reg.index.max())],
         "stunden_gasregime": len(reg),
+        "stunden_liefertag_soll": soll,
+        "nachrichten_sha256": sha(ORDNER / "manuell" / "nachrichten.csv"),
+        "nachrichten_werte": len(nachr),
         "annahmen": [
             *annahmen,
             "Residuallast als ÜNB-Day-Ahead-Prognose, weil der Preis am Vortag auf Prognosen "
