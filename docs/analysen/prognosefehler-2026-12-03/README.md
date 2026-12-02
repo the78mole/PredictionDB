@@ -36,8 +36,9 @@ berichtet, dass der deutsche Wind „von mehr als 20 auf rund 2 Gigawatt“ fäl
 am Donnerstag über 70 GW steigen dürfte. Auch Großbritannien erreicht mit 327 GBP/MWh den
 höchsten Preis seit 2022. Der Gaspreis war **nicht** der Auslöser: TTF lag am 01./02.12. bei
 rund 83 EUR/MWh und fiel eher. Alle Nachbarn im Osten und Norden (DK, NL, PL, CZ, AT) lagen
-innerhalb von 26 EUR/MWh beim deutschen Preis. Billiger waren nur Norwegen, Schweden, Frankreich,
-die Schweiz und Norditalien, und von dort reichten die Leitungen offenbar nicht.
+innerhalb von 26 EUR/MWh beim deutschen Preis. Deutlich billiger waren nur Belgien (463),
+Frankreich, die Schweiz, Norditalien, Norwegen und Schweden, und von dort reichten die Leitungen
+offenbar nicht.
 
 | Tagesmittel 03.12. | Wert |
 |---|---:|
@@ -126,12 +127,14 @@ eher zu tief ([tabellen/trefferbilanz_d2.csv](tabellen/trefferbilanz_d2.csv)).
 
 Tagesmittel EUR/MWh aus [tabellen/nachbarpreise.csv](tabellen/nachbarpreise.csv). Der ganze
 Block von Dänemark über die Niederlande bis Polen und Österreich hat dieselbe Knappheit, weil
-die Flaute alle Windregionen der Nordsee und Ostsee trifft. Die günstigeren Zonen im Norden
-und Süden waren an ihren Grenzen ausgelastet (Abstände von 190 bis 320 EUR/MWh).
+die Flaute alle Windregionen der Nordsee und Ostsee trifft. Belgien lag 95 EUR/MWh darunter, die
+günstigeren Zonen im Norden und Süden waren an ihren Grenzen ausgelastet (Abstände von 190 bis
+320 EUR/MWh).
 
 ## Nachrichten
 
-Von Hand übernommen am 02.12.2026, je Aussage mit Quelle:
+Von Hand übernommen am 02.12.2026, je Aussage mit Quelle; die Zahlen mit Quelle je Wert stehen in
+[tabellen/nachrichten.csv](tabellen/nachrichten.csv) (Eingabe: [manuell/nachrichten.csv](manuell/nachrichten.csv)):
 
 - Bloomberg (Eva Brendel, Eamon Akil Farhat) über Energy Connects, 02.12.2026,
   [„Europe Power Prices Surge to 2022 High as Wind Output Collapses“](https://www.energyconnects.com/news/gas-lng/2026/december/europe-power-prices-surge-to-2022-high-as-wind-output-collapses/):
