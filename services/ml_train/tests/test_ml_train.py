@@ -1688,4 +1688,9 @@ def test_merit_order_mix_centers_halfway(snap, cfg_v2) -> None:  # type: ignore[
     X = m._with_stage1(test.X, s1)
     ref = X[cfg_v2.stage2[0].center].to_numpy()
     assert X[MO_MIX].to_numpy() == pytest.approx(0.5 * (X["mo_preis"].to_numpy() + ref))
-    assert m.predict(test)["da_price_de_lu"]["q50"].notna().all()
+    # Prognose = Mischbezug + Baumausgabe x Niveau
+    raw = np.sort(
+        np.column_stack([b.predict(X[price.features]) for b in price.boosters.values()]), axis=1
+    )[:, 1]
+    expected = X[MO_MIX].to_numpy() + raw * X["gk_niveau"].to_numpy()
+    assert m.predict(test)["da_price_de_lu"]["q50"].to_numpy() == pytest.approx(expected, rel=1e-6)
