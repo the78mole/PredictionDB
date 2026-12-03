@@ -1,0 +1,127 @@
+{
+ "job": "prognosefehler-2026-12-03",
+ "job_sha256": "c06d35e2b5ef14ea36f3397791ab99200bc52b3079509514105b163bfb0d489e",
+ "git_commit": "658c1709faea73c518a136877925a430db4833b0",
+ "gestartet": "2026-12-02T21:57:19+00:00",
+ "beendet": "2026-12-02T21:57:26+00:00",
+ "liefertag": "2026-12-03",
+ "zeitraum_smard_historie": [
+  "2021-01-01 00:00:00+01:00",
+  "2026-12-02 23:00:00+01:00"
+ ],
+ "zeitraum_smard_sonst": [
+  "2026-10-01 00:00:00+02:00",
+  "2026-12-03 23:00:00+01:00"
+ ],
+ "stunden_smard": 51912,
+ "stunden_liefertag_ist": 24,
+ "stunden_uenb_prognose": 24,
+ "fehlende_preisstunden_historie": 0,
+ "pages_ausgaben": [
+  "2026-11-22",
+  "2026-11-23",
+  "2026-11-24",
+  "2026-11-25",
+  "2026-11-26",
+  "2026-11-27",
+  "2026-11-28",
+  "2026-11-29",
+  "2026-11-30",
+  "2026-12-01",
+  "2026-12-02"
+ ],
+ "modell": "de_lu_v2-wetter_frei_gk_skaliert_gefs-202611201747-eaf869",
+ "modell_manifest": "sha256:8a2f1c1fb4eb669056361ff24bb7c27d49e9b28f0a6d9e95427446e78827a550",
+ "wetterlauf_d2": "2026-12-01T00:00:00+00:00",
+ "pages_sha256": {
+  "2026-12-01.json": "a88076cea47f0f1aad00d84aed771d9ab488f346b14b66ae18b0aad0f2be9a1c",
+  "2026-11-30.json": "591fb93061ebf905263faa10fbd15e6ce6ae8266fb92d4ec0419bb3bc184ff9a",
+  "2026-12-02.json": "cef2f9fccb946ecd6ea6afc9c2e0a1968d141517a3e95553dfc11967e670ee7c"
+ },
+ "gegenprobe_tagesmittel_energy_charts": 558.0485416666667,
+ "zeitraum_nachbarn_angefragt": [
+  "2026-11-30T23:00Z",
+  "2026-12-03T23:00Z"
+ ],
+ "abdeckung_nachbarn": {
+  "DE-LU": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "AT": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "BE": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "CH": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "CZ": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "DK1": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "DK2": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "FR": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "IT-North": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "NL": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "NO2": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "PL": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  },
+  "SE4": {
+   "von": "2026-12-01 00:00:00+01:00",
+   "bis": "2026-12-03 23:00:00+01:00",
+   "stunden": 72
+  }
+ },
+ "zeitraum_gasregime": [
+  "2026-10-28 00:00:00+01:00",
+  "2026-12-02 23:00:00+01:00"
+ ],
+ "stunden_gasregime": 840,
+ "stunden_liefertag_soll": 24,
+ "nachrichten_sha256": "25c30ac93c28ce9f3e9fd122e5c3e7dff56111ceedb6b817ebe5cfa536c075a0",
+ "nachrichten_werte": 11,
+ "annahmen": [
+  "PV-Prognose der ÜNB für den Liefertag fehlte beim Lauf; ersatzweise PV des Modells (im Dezember tagsüber 1-9 GW, Tagesmittel unter 2 GW)",
+  "Residuallast als ÜNB-Day-Ahead-Prognose, weil der Preis am Vortag auf Prognosen entsteht und Ist-Werte für den Liefertag beim Lauf fehlten",
+  "Kontrafaktische Kurve: Median je 5-GW-Klasse seit 28.10., linear interpoliert, oberhalb der letzten Klasse mit mindestens 10 Stunden konstant",
+  "Ist-Wind des Liefertags fehlte beim Lauf; Windfehler dort gegen ÜNB-Prognose"
+ ]
+}
