@@ -355,6 +355,56 @@ RELATIONS:
 TITLE: Backtest
 
 [REQUIREMENT]
+UID: SWR-MLT-035
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Merit-Order-Basis
+STATEMENT: >>>
+Mit ``merit_order`` muss das Training eine Kurve ``z(R) = a + b·R + c·max(0, R − k)²`` (Preis
+durch ``gk_niveau`` über der Ist-Residuallast in GW, ``c ≥ 0``, Knick ``k`` aus 46–66 GW) als
+gewichteten Median anpassen, jüngere Jahre stärker. Stufe 2 muss daraus bei der prognostizierten
+Residuallast den Kurvenpreis, seinen Erwartungswert über die GEFS-Streuung der Residuallast und
+den Wert bei deren P90 als Merkmale erhalten; mit ``basis`` muss der Preis als Abweichung vom
+Kurvenpreis gelernt werden. Ohne die Gruppe ``grenzkosten`` muss das Training abbrechen.
+<<<
+QUELLE: docs/analysen/prognosefehler-2026-12-03
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
+
+[REQUIREMENT]
+UID: SWR-MLT-036
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Gewichtung knapper Stunden
+STATEMENT: >>>
+Mit ``scarcity_weight`` w muss jede Trainingszeile des Preises das Gewicht
+``1 + w·min(2, max(0, (R − 50 GW) / 10 GW))`` mit der Ist-Residuallast R erhalten; die Ziele der
+Stufe 1 bleiben ungewichtet.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
+
+[REQUIREMENT]
+UID: SWR-MLT-037
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Kalibrierung je Residuallastklasse
+STATEMENT: >>>
+Mit ``calibrate_residual_gw`` müssen die äußeren Preisquantile nach der Verschiebung je
+Vorlauftag zusätzlich je Klasse der prognostizierten Residuallast (Grenzen in GW) so verschoben
+werden, dass ihre Abdeckung im Kalibrierzeitraum je Klasse dem Sollwert entspricht. Klassen mit
+weniger als ``min_rows`` Zeilen bleiben ohne eigene Verschiebung.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
+
+[REQUIREMENT]
 UID: SWR-MLT-040
 ART: Funktional
 STATUS: Umgesetzt
@@ -514,6 +564,22 @@ RELATIONS:
 TITLE: Registry
 
 [REQUIREMENT]
+UID: SWR-MLT-049
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Kennzahlen der Spitzenstunden
+STATEMENT: >>>
+Die Gütemaße müssen MAE, Bias und Pinball zusätzlich über die Spitzenstunden ausweisen (oberste
+10 % der Ist-Werte je Ziel und Monat), dazu den Anteil der Spitzenstunden über P90 und das
+95-%-Quantil des Betrags der Tagesmittelabweichung.
+<<<
+QUELLE: docs/analysen/prognosefehler-2026-12-03
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-004
+
+[REQUIREMENT]
 UID: SWR-MLT-050
 ART: Funktional
 STATUS: Umgesetzt
@@ -579,6 +645,20 @@ Versionen mit Rolle, Verlauf und Backtest-Kennzahlen je Ziel und Vorlauftag müs
 RELATIONS:
 - TYPE: Parent
   VALUE: SYSR-OPS-003
+
+[REQUIREMENT]
+UID: SWR-MLT-054
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Spitzenstunden im Champion-Vergleich
+STATEMENT: >>>
+Mit ``spike_weight`` w muss der Champion-Vergleich je Ziel ``(1 − w)·Verlust + w·Verlust der
+Spitzenstunden`` vergleichen, beide mit derselben Jahresgewichtung.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-TR-002
 
 [REQUIREMENT]
 UID: SWR-MLT-080

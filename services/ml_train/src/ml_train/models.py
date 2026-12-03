@@ -30,12 +30,31 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from ml_train.config import CalibrationConfig, LgbmParams, ModelConfig, StageTarget, Variant
+from ml_train.config import (
+    SCARCITY_FROM_GW,
+    CalibrationConfig,
+    LgbmParams,
+    ModelConfig,
+    StageTarget,
+    Variant,
+)
 from ml_train.dataset import FeatureFrame
 from ml_train.jobs import Progress, no_progress
+from ml_train.merit_order import Z90, MeritOrderCurve
 
 #: Eingänge der Stufe 2 aus Stufe 1
 RESIDUAL = "s1_residual_load"
+#: Merkmale der Merit-Order-Basis (aus Stufe 1, Grenzkostenniveau und GEFS-Streuung)
+MO_COLUMNS = ["mo_z", "mo_preis", "mo_preis_ens", "mo_preis_hoch"]
+#: Bezugsniveau der Merit-Order-Kurve (Gruppe ``grenzkosten``)
+MO_LEVEL = "gk_niveau"
+#: Streuung der GEFS-Kapazitätsfaktoren und der zugehörige Bestand (MW) für die Streuung der
+#: Residuallast; fehlende Spalten zählen als 0
+MO_SPREAD = [
+    ("wx_en_de_wind_on_wind_cf_std", "cap_wind_on"),
+    ("wx_en_de_wind_off_wind_cf_std", "cap_wind_off"),
+    ("wx_en_de_pv_pv_cf_std", "cap_pv"),
+]
 
 
 def lgb_params(p: LgbmParams) -> dict[str, Any]:
@@ -89,6 +108,11 @@ class QuantileModel:
     boosters: dict[str, lgb.Booster] = field(default_factory=dict)
     #: Verschiebung je Vorlauftag und Quantil im Lernraum (Kalibrierung), sonst 0
     shifts: dict[int, dict[str, float]] = field(default_factory=dict)
+    #: zusätzliche Verschiebung je Klasse von ``class_col`` (Grenzen ``class_edges``), Schlüssel
+    #: ist die Klassennummer (0 = unter der ersten Grenze)
+    class_col: str | None = None
+    class_edges: list[float] = field(default_factory=list)
+    class_shifts: dict[int, dict[str, float]] = field(default_factory=dict)
 
     def _scale(self, X: pd.DataFrame) -> np.ndarray:
         out = np.ones(len(X))
@@ -106,12 +130,19 @@ class QuantileModel:
         out: np.ndarray = X[self.center].to_numpy(dtype=np.float64)
         return out
 
-    def fit(self, X: pd.DataFrame, y: pd.Series | np.ndarray) -> QuantileModel:
+    def fit(
+        self,
+        X: pd.DataFrame,
+        y: pd.Series | np.ndarray,
+        weight: np.ndarray | None = None,
+    ) -> QuantileModel:
+        """@relation(SWR-MLT-030, SWR-MLT-036, scope=function)"""
         yy = (np.asarray(y, dtype=np.float64) - self._offset(X)) / self._scale(X)
         ok = np.isfinite(yy)
         Xf = X.loc[ok, self.features]
         params = lgb_params(self.params)
-        data = lgb.Dataset(Xf, yy[ok], free_raw_data=True)
+        w = None if weight is None else np.asarray(weight, dtype=np.float64)[ok]
+        data = lgb.Dataset(Xf, yy[ok], weight=w, free_raw_data=True)
         for q in self.quantiles:
             self.boosters[qname(q)] = lgb.train(
                 {**params, "objective": "quantile", "alpha": q},
@@ -124,15 +155,35 @@ class QuantileModel:
         Xf = X[self.features]
         return np.column_stack([self.boosters[qname(q)].predict(Xf) for q in self.quantiles])
 
-    def predict(self, X: pd.DataFrame) -> pd.DataFrame:
-        raw = self._raw(X)
+    def _classes(self, X: pd.DataFrame) -> np.ndarray | None:
+        if self.class_col is None or not self.class_edges or self.class_col not in X:
+            return None
+        v = X[self.class_col].to_numpy(dtype=np.float64)
+        out: np.ndarray = np.digitize(np.nan_to_num(v, nan=-np.inf), self.class_edges)
+        return out
+
+    def _shifted(self, X: pd.DataFrame, raw: np.ndarray) -> np.ndarray:
+        """Kalibrierte Rohwerte: Verschiebung je Vorlauftag, dann je Klasse.
+
+        @relation(SWR-MLT-031, SWR-MLT-037, scope=function)
+        """
+        raw = raw.copy()
         if self.shifts and "lead_day" in X:
             lead = X["lead_day"].to_numpy()
             for d, sh in self.shifts.items():
                 rows = lead == d
                 for j, q in enumerate(self.quantiles):
                     raw[rows, j] += sh.get(qname(q), 0.0)
-        raw = _ordered(raw, self.quantiles)
+        cls = self._classes(X) if self.class_shifts else None
+        if cls is not None:
+            for c, sh in self.class_shifts.items():
+                rows = cls == c
+                for j, q in enumerate(self.quantiles):
+                    raw[rows, j] += sh.get(qname(q), 0.0)
+        return raw
+
+    def predict(self, X: pd.DataFrame) -> pd.DataFrame:
+        raw = _ordered(self._shifted(X, self._raw(X)), self.quantiles)
         vals = raw * self._scale(X)[:, None] + self._offset(X)[:, None]
         return pd.DataFrame(vals, index=X.index, columns=[qname(q) for q in self.quantiles])
 
@@ -164,6 +215,46 @@ class QuantileModel:
             out[int(d)] = sh
         return out
 
+    def calibration_class_shifts(
+        self,
+        X: pd.DataFrame,
+        y: pd.Series | np.ndarray,
+        cal: CalibrationConfig,
+        lead_shifts: dict[int, dict[str, float]],
+    ) -> dict[int, dict[str, float]]:
+        """Zusätzliche Verschiebung je Klasse von ``class_col``, nach der je Vorlauftag.
+
+        Über alle Vorlauftage einer Klasse gerechnet, damit auch die seltene Klasse hoher
+        Residuallast genug Zeilen hat. Klassen mit weniger als ``cal.min_rows`` Zeilen bleiben
+        ohne eigene Verschiebung.
+
+        @relation(SWR-MLT-037, scope=function)
+        """
+        cls = self._classes(X)
+        if cls is None:
+            return {}
+        r = (np.asarray(y, dtype=np.float64) - self._offset(X)) / self._scale(X)
+        saved, self.shifts, self.class_shifts = self.shifts, lead_shifts, {}
+        try:
+            raw = self._shifted(X, self._raw(X))
+        finally:
+            self.shifts = saved
+        ok = np.isfinite(r) & np.isfinite(raw).all(axis=1)
+        out: dict[int, dict[str, float]] = {}
+        for c in np.unique(cls[ok]):
+            rows = ok & (cls == c)
+            n = int(rows.sum())
+            if n < cal.min_rows:
+                continue
+            sh = {}
+            for j, q in enumerate(self.quantiles):
+                if q == 0.5:
+                    continue
+                level = min(1.0, q * (n + 1) / n) if q > 0.5 else max(0.0, (q * (n + 1) - 1) / n)
+                sh[qname(q)] = float(np.quantile(r[rows] - raw[rows, j], level))
+            out[int(c)] = sh
+        return out
+
     # --- Ablage ------------------------------------------------------------------------------
 
     def save(self, out: Path) -> dict[str, Any]:
@@ -181,6 +272,9 @@ class QuantileModel:
             "scale": self.scale,
             "files": files,
             "shifts": {str(d): sh for d, sh in self.shifts.items()},
+            "class_col": self.class_col,
+            "class_edges": self.class_edges,
+            "class_shifts": {str(c): sh for c, sh in self.class_shifts.items()},
         }
 
     @classmethod
@@ -197,6 +291,9 @@ class QuantileModel:
         for name, f in d["files"].items():
             m.boosters[name] = lgb.Booster(model_str=(base / f).read_text())
         m.shifts = {int(k): v for k, v in d.get("shifts", {}).items()}
+        m.class_col = d.get("class_col")
+        m.class_edges = list(d.get("class_edges", []))
+        m.class_shifts = {int(k): v for k, v in d.get("class_shifts", {}).items()}
         return m
 
 
@@ -228,6 +325,8 @@ class TwoStageModel:
         self.stage2: dict[str, QuantileModel] = {}
         #: Vorlauftage, für die das Modell gelernt hat (ältere Versionen: 1 bis 7)
         self.lead_days: list[int] = list(cfg.issue.lead_days)
+        #: Merit-Order-Kurve, beim Training angepasst (nur mit ``variant.merit_order``)
+        self.merit_order: MeritOrderCurve | None = None
 
     # Merkmale je Ziel -------------------------------------------------------------------------
 
@@ -243,9 +342,16 @@ class TwoStageModel:
             # Bestand wirkt sonst wie ein Zeitindex: Außerhalb der Trainingsspanne landet jede
             # Prognose im Blatt der letzten Trainingsmonate (gemessen: +6 GW Bias Wind 2024)
             features = [f for f in features if not f.startswith("cap_")]
-        return QuantileModel(
+        price = t.role == "price"
+        if price and self.variant.merit_order == "basis":
+            center = "mo_preis"
+        m = QuantileModel(
             t.code, self.cfg.quantiles, features, self.cfg.lgbm, normalize, center, scale
         )
+        if price and self.variant.calibrate_residual_gw and self.uses_stage1:
+            m.class_col = RESIDUAL
+            m.class_edges = [g * 1000.0 for g in sorted(self.variant.calibrate_residual_gw)]
+        return m
 
     def _scale_column(self, t: StageTarget, frame: FeatureFrame) -> str | None:
         """@relation(SWR-MLT-027, scope=function)"""
@@ -258,6 +364,89 @@ class TwoStageModel:
     def uses_stage1(self) -> bool:
         return "stage1" in self.variant.groups
 
+    @property
+    def uses_merit_order(self) -> bool:
+        return self.variant.merit_order != "aus"
+
+    def _actual_residual_gw(self, frame: FeatureFrame) -> np.ndarray:
+        """Ist-Residuallast (GW) aus den Zielen der Stufe 1."""
+        load = [t.code for t in self.cfg.stage1 if t.role == "load"]
+        gen = [t.code for t in self.cfg.stage1 if t.role == "generation"]
+        r = frame.y[load].sum(axis=1, min_count=len(load))
+        if gen:
+            r = r - frame.y[gen].sum(axis=1, min_count=len(gen))
+        out: np.ndarray = r.to_numpy(dtype=np.float64) / 1000.0
+        return out
+
+    def _fit_merit_order(self, frame: FeatureFrame) -> None:
+        """Kurve auf Ist-Residuallast und Preis/Grenzkostenniveau der Trainingsdaten.
+
+        Jede Lieferstunde zählt einmal; das jüngste Jahr fünffach, jedes davor eins weniger
+        (mindestens 1), weil der Knick mit dem Kraftwerkspark wandert.
+
+        @relation(SWR-MLT-035, scope=function)
+        """
+        groups = self.variant.groups
+        if not self.uses_stage1 or "grenzkosten" not in groups or MO_LEVEL not in frame.X.columns:
+            raise ValueError(
+                f"Variante {self.variant.name!r}: merit_order braucht stage1 und grenzkosten"
+            )
+        price = [t.code for t in self.cfg.stage2 if t.role == "price"]
+        if not price:
+            raise ValueError("merit_order braucht ein Preisziel in Stufe 2")
+        df = pd.DataFrame(
+            {
+                "ts": frame.meta["ts"].to_numpy(),
+                "r": self._actual_residual_gw(frame),
+                "z": frame.y[price[0]].to_numpy(dtype=np.float64)
+                / frame.X[MO_LEVEL].to_numpy(dtype=np.float64),
+            }
+        ).dropna()
+        df = df.drop_duplicates("ts")
+        years = np.asarray(pd.DatetimeIndex(df["ts"]).year, dtype=np.float64)
+        w = np.clip(5 - (years.max() - years), 1, None)
+        self.merit_order = MeritOrderCurve.fit(df["r"].to_numpy(), df["z"].to_numpy(), w)
+
+    def _residual_sigma_gw(self, X: pd.DataFrame) -> np.ndarray:
+        """Streuung der Residuallast aus dem GEFS-Ensemble (GW), Wind an Land und auf See
+        voll korreliert, PV unabhängig davon; ohne Ensemble 0."""
+
+        def part(std: str, cap: str) -> np.ndarray:
+            if std not in X or cap not in X:
+                return np.zeros(len(X))
+            v = X[std].to_numpy(dtype=np.float64) * X[cap].to_numpy(dtype=np.float64)
+            out: np.ndarray = np.nan_to_num(v, nan=0.0) / 1000.0
+            return out
+
+        wind = part(*MO_SPREAD[0]) + part(*MO_SPREAD[1])
+        out: np.ndarray = np.sqrt(wind**2 + part(*MO_SPREAD[2]) ** 2)
+        return out
+
+    def _with_merit_order(self, X: pd.DataFrame) -> pd.DataFrame:
+        """@relation(SWR-MLT-035, scope=function)"""
+        assert self.merit_order is not None
+        r = X[RESIDUAL].to_numpy(dtype=np.float64) / 1000.0
+        lvl = X[MO_LEVEL].to_numpy(dtype=np.float64)
+        s = self._residual_sigma_gw(X)
+        mo = self.merit_order
+        X["mo_z"] = mo.z(r)
+        X["mo_preis"] = lvl * X["mo_z"].to_numpy()
+        X["mo_preis_ens"] = lvl * mo.z_mean(r, s)
+        X["mo_preis_hoch"] = lvl * mo.z(r + Z90 * s)
+        return X
+
+    def _weights(self, t: StageTarget, frame: FeatureFrame) -> np.ndarray | None:
+        """Gewichte knapper Stunden für den Preis (``variant.scarcity_weight``).
+
+        @relation(SWR-MLT-036, scope=function)
+        """
+        sw = self.variant.scarcity_weight
+        if sw <= 0 or t.role != "price" or not self.uses_stage1:
+            return None
+        over = (self._actual_residual_gw(frame) - SCARCITY_FROM_GW) / 10.0
+        out: np.ndarray = 1.0 + sw * np.clip(np.nan_to_num(over, nan=0.0), 0.0, 2.0)
+        return out
+
     def _with_stage1(self, X: pd.DataFrame, s1: dict[str, np.ndarray]) -> pd.DataFrame:
         X = X.copy()
         for code, v in s1.items():
@@ -266,12 +455,16 @@ class TwoStageModel:
         load = [f"s1_{t.code}" for t in self.cfg.stage1 if t.role == "load"]
         if load:
             X[RESIDUAL] = X[load].sum(axis=1) - (X[gen].sum(axis=1) if gen else 0.0)
+            if self.uses_merit_order and self.merit_order is not None:
+                X = self._with_merit_order(X)
         return X
 
     def stage1_columns(self) -> list[str]:
         cols = [f"s1_{t.code}" for t in self.cfg.stage1]
         if any(t.role == "load" for t in self.cfg.stage1):
             cols.append(RESIDUAL)
+            if self.uses_merit_order:
+                cols += MO_COLUMNS
         return cols
 
     # Training und Prognose --------------------------------------------------------------------
@@ -296,7 +489,9 @@ class TwoStageModel:
             shifts = {}
             self._fit(frame, progress)
         for code, sh in shifts.items():
-            (self.stage1.get(code) or self.stage2[code]).shifts = sh
+            m = self.stage1.get(code) or self.stage2[code]
+            m.shifts = sh.get("lead", {})
+            m.class_shifts = sh.get("class", {})
         return self
 
     def _calibration_split(self, frame: FeatureFrame) -> tuple[np.ndarray, np.ndarray] | None:
@@ -315,28 +510,35 @@ class TwoStageModel:
 
     def _calibrate(
         self, frame: FeatureFrame, split: tuple[np.ndarray, np.ndarray], progress: Progress
-    ) -> dict[str, dict[int, dict[str, float]]]:
-        """Verschiebungen je Ziel aus einem Modell ohne die letzten ``months`` Monate.
+    ) -> dict[str, dict[str, dict[int, dict[str, float]]]]:
+        """Verschiebungen je Ziel aus einem Modell ohne die letzten ``months`` Monate: je
+        Vorlauftag (``lead``) und, wo eingestellt, zusätzlich je Klasse (``class``).
 
-        @relation(SWR-MLT-031, scope=function)
+        @relation(SWR-MLT-031, SWR-MLT-037, scope=function)
         """
         early, hold = split
         cal = self.cfg.calibration
         cfg0 = self.cfg.model_copy(update={"calibration": CalibrationConfig()})
         m0 = TwoStageModel(cfg0, self.variant)._fit(frame.subset(early), progress)
         test = frame.subset(hold)
-        out: dict[str, dict[int, dict[str, float]]] = {}
+        out: dict[str, dict[str, dict[int, dict[str, float]]]] = {}
         s1: dict[str, np.ndarray] = {}
         for code, m in m0.stage1.items():
-            out[code] = m.calibration_shifts(test.X, test.y[code], cal)
+            out[code] = {"lead": m.calibration_shifts(test.X, test.y[code], cal)}
             s1[code] = m.predict(test.X)["q50"].to_numpy()
         X2 = m0._with_stage1(test.X, s1) if m0.uses_stage1 else test.X
         for code, m in m0.stage2.items():
-            out[code] = m.calibration_shifts(X2, test.y[code], cal)
+            lead = m.calibration_shifts(X2, test.y[code], cal)
+            out[code] = {
+                "lead": lead,
+                "class": m.calibration_class_shifts(X2, test.y[code], cal, lead),
+            }
         return out
 
     def _fit(self, frame: FeatureFrame, progress: Progress = no_progress) -> TwoStageModel:
         base = self._base_features(frame)
+        if self.uses_merit_order:
+            self._fit_merit_order(frame)
         oof: dict[str, np.ndarray] = {}
         n1, n2 = len(self.cfg.stage1), len(self.cfg.stage2)
         for i, t in enumerate(self.cfg.stage1, 1):
@@ -349,7 +551,9 @@ class TwoStageModel:
         feats2 = base + (self.stage1_columns() if self.uses_stage1 else [])
         for i, t in enumerate(self.cfg.stage2, 1):
             progress(f"Stufe 2 · {i}/{n2} {t.code}")
-            self.stage2[t.code] = self._model(t, feats2, frame).fit(X2, frame.y[t.code])
+            self.stage2[t.code] = self._model(t, feats2, frame).fit(
+                X2, frame.y[t.code], self._weights(t, frame)
+            )
         return self
 
     def _oof(self, t: StageTarget, base: list[str], frame: FeatureFrame) -> np.ndarray:
@@ -386,6 +590,8 @@ class TwoStageModel:
                 *([m.scale] if m.scale else []),
             ]
         ]
+        if self.merit_order is not None:
+            cols.append(MO_LEVEL)
         return [c for c in dict.fromkeys(cols) if c not in own]
 
     def predict(self, frame: FeatureFrame) -> dict[str, pd.DataFrame]:
@@ -422,6 +628,7 @@ class TwoStageModel:
         spec = {
             "variant": self.variant.model_dump(mode="json"),
             "lead_days": self.lead_days,
+            "merit_order": self.merit_order.to_dict() if self.merit_order else None,
             "stage1": {c: m.save(out) for c, m in self.stage1.items()},
             "stage2": {c: m.save(out) for c, m in self.stage2.items()},
         }
@@ -435,6 +642,8 @@ class TwoStageModel:
         m.stage1 = {c: QuantileModel.load(d, base, cfg.lgbm) for c, d in spec["stage1"].items()}
         m.stage2 = {c: QuantileModel.load(d, base, cfg.lgbm) for c, d in spec["stage2"].items()}
         m.lead_days = spec.get("lead_days", [1, 2, 3, 4, 5, 6, 7])
+        if spec.get("merit_order"):
+            m.merit_order = MeritOrderCurve.from_dict(spec["merit_order"])
         return m
 
 

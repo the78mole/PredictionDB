@@ -270,6 +270,52 @@ variants:
     scale: {da_price_de_lu: gk_niveau}
     requires_weather: true
     train_from: 2021-03-23
+  # Knappheit (docs/analysen/prognosefehler-2026-12-03): Merit-Order-Kurve über der Residuallast
+  # relativ zum Grenzkostenniveau, je Ablation gegen wetter_frei_gk_skaliert_gefs.
+  # mo: Kurvenpreis (auch Erwartungswert über die GEFS-Streuung und P90) als Merkmal
+  - name: wetter_frei_gk_skaliert_gefs_mo
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: merkmal
+    requires_weather: true
+    train_from: 2021-03-23
+  # mobasis: das Modell lernt nur die Abweichung vom Kurvenpreis (statt vom Vortagesmittel)
+  - name: wetter_frei_gk_skaliert_gefs_mobasis
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: basis
+    requires_weather: true
+    train_from: 2021-03-23
+  # dazu knappe Stunden im Training stärker gewichtet (bis dreifach ab 70 GW)
+  - name: wetter_frei_gk_skaliert_gefs_mobasis_gewichtet
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: basis
+    scarcity_weight: 1.0
+    requires_weather: true
+    train_from: 2021-03-23
+  # dazu P10/P90 zusätzlich je Klasse der prognostizierten Residuallast kalibriert
+  - name: wetter_frei_gk_skaliert_gefs_mobasis_kal
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: basis
+    calibrate_residual_gw: [50, 58]
+    requires_weather: true
+    train_from: 2021-03-23
+  # alles zusammen
+  - name: wetter_frei_gk_skaliert_gefs_mobasis_gewichtet_kal
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: basis
+    scarcity_weight: 1.0
+    calibrate_residual_gw: [50, 58]
+    requires_weather: true
+    train_from: 2021-03-23
 
 lgbm:
   num_leaves: 63
@@ -313,3 +359,7 @@ compare_rolling:
 promotion:
   min_gain: 0.0
   recent_weight: 5
+  # Spitzenstunden (oberste 10 % je Ziel und Monat) zählen zu einem Viertel extra: Ein Challenger,
+  # der Preisspitzen glättet, soll nicht allein über den Normalbereich gewinnen
+  # (docs/analysen/prognosefehler-2026-12-03)
+  spike_weight: 0.25

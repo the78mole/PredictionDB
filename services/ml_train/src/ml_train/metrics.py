@@ -46,10 +46,37 @@ def add_context(pred: pd.DataFrame) -> pd.DataFrame:
     return pred
 
 
+#: Anteil der höchsten Ist-Werte je Ziel und Monat, die als Spitzenstunden zählen
+PEAK_SHARE = 0.1
+
+
+def peak_rows(pred: pd.DataFrame) -> np.ndarray:
+    """Spitzenstunden: Ist-Wert unter den oberen :data:`PEAK_SHARE` seines Ziels im selben
+    Monat (Ortszeit), gerechnet über die übergebenen Zeilen.
+
+    Monatsweise, damit Spitzen in jedem Preisniveau zählen, nicht nur 2022.
+
+    @relation(SWR-MLT-049, scope=function)
+    """
+    if pred.empty or "ts" not in pred:
+        return np.zeros(len(pred), dtype=bool)
+    month = pd.DatetimeIndex(pd.to_datetime(pred["ts"], utc=True)).tz_convert(BERLIN)
+    keys = [pred["target"].to_numpy() if "target" in pred else np.zeros(len(pred))]
+    keys.append(month.strftime("%Y-%m").to_numpy())
+    y = pd.Series(pred["actual"].to_numpy(dtype=np.float64), index=pred.index)
+    thr = y.groupby(keys).transform(lambda v: v.quantile(1 - PEAK_SHARE))
+    out: np.ndarray = (y >= thr).to_numpy() & np.isfinite(y.to_numpy())
+    return out
+
+
 def score(pred: pd.DataFrame, by: Sequence[str]) -> pd.DataFrame:
     """Kennzahlen je Gruppe. Erwartet ``actual``, ``q50`` und optional ``q10``/``q90``.
 
-    @relation(SWR-MLT-041, scope=function)
+    Dazu dieselben Maße nur über die Spitzenstunden (:func:`peak_rows`, Endung ``_spitze``),
+    der Anteil der Spitzenstunden über P90 und das 95-%-Quantil des Betrags der
+    Tagesmittelabweichung (``tagesfehler_p95``, je Ausgabe und Liefertag).
+
+    @relation(SWR-MLT-041, SWR-MLT-049, scope=function)
     """
     p = pred[np.isfinite(pred["actual"]) & np.isfinite(pred["q50"])].copy()
     p["err"] = p["q50"] - p["actual"]
@@ -71,6 +98,11 @@ def score(pred: pd.DataFrame, by: Sequence[str]) -> pd.DataFrame:
         p["covered"] = np.nan
     # Pinball nur über den Median (= MAE/2) ist auch für Punktprognosen definiert
     p["pinball50"] = p["abs"] / 2
+    peak = peak_rows(p)
+    for c in ("abs", "err", "pinball", "pinball50"):
+        p[f"{c}_spitze"] = np.where(peak, p[c], np.nan)
+    above = (y > p["q90"].to_numpy()) if "q90" in p else np.zeros(len(p), dtype=bool)
+    p["ueber_p90_spitze"] = np.where(peak & has_q, above, np.nan)
     g = p.groupby(list(by), observed=True)
     out = pd.DataFrame(
         {
@@ -81,8 +113,21 @@ def score(pred: pd.DataFrame, by: Sequence[str]) -> pd.DataFrame:
             "pinball": g["pinball"].mean(),
             "pinball50": g["pinball50"].mean(),
             "coverage80": g["covered"].mean(),
+            "n_spitze": g["abs_spitze"].count(),
+            "mae_spitze": g["abs_spitze"].mean(),
+            "bias_spitze": g["err_spitze"].mean(),
+            "pinball_spitze": g["pinball_spitze"].mean(),
+            "pinball50_spitze": g["pinball50_spitze"].mean(),
+            "ueber_p90_spitze": g["ueber_p90_spitze"].mean(),
         }
     )
+    day_keys = [k for k in ("issue_time", "day") if k in p and k not in by]
+    if day_keys and "day" in p:
+        daily = p.groupby([*by, *day_keys], observed=True)["err"].mean().abs()
+        p95 = daily.groupby(level=list(range(len(by))), observed=True).quantile(0.95)
+        out["tagesfehler_p95"] = p95.reindex(out.index)
+    else:
+        out["tagesfehler_p95"] = np.nan
     return out.reset_index()
 
 
