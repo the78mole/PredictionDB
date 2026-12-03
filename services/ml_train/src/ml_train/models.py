@@ -447,7 +447,7 @@ class TwoStageModel:
 
         @relation(SWR-MLT-035, scope=function)
         """
-        mo = X["mo_preis"].to_numpy(dtype=np.float64)
+        mo: np.ndarray = X["mo_preis"].to_numpy(dtype=np.float64)
         price = [t for t in self.cfg.stage2 if t.role == "price"]
         col = price[0].center if price else None
         if not col or col not in X:
