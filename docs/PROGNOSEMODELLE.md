@@ -206,6 +206,23 @@ durch den Grenzkostenindex `gk_niveau` (`scale: {da_price_de_lu: gk_niveau}`). G
 zurückgerechnet. So skalieren die Ausschläge mit dem Brennstoff- und CO₂-Niveau, auch über das
 Niveau der Trainingszeit hinaus, das Bäume sonst nicht erreichen.
 
+**Merit-Order-Basis und Knappheit** (`merit_order`, `scarcity_weight`, `calibrate_residual_gw`
+je Variante, [`merit_order.py`](../services/ml_train/src/ml_train/merit_order.py)). Bäume bleiben
+in Lagen, die selten oder nie im Training vorkamen, unter dem Gelernten. Am 03.12.2026 lag die
+Residuallast bei bis zu 68,5 GW, der Preis bei 558 statt der prognostizierten 297 €/MWh
+([Analyse](analysen/prognosefehler-2026-12-03/README.md)). Deshalb passt das Training eine glatte
+Angebotskurve an, Preis durch `gk_niveau` über der Ist-Residuallast R in GW:
+`z(R) = a + b·R + c·max(0, R − k)²`, Knick k zwischen 46 und 66 GW, gewichteter Median über
+die Lieferstunden ab 25 GW, das jüngste Jahr fünffach (der Knick wandert mit dem Kraftwerkspark).
+Stufe 2 bekommt daraus bei der prognostizierten Residuallast `mo_preis` (Kurvenpreis), `mo_preis_ens`
+(Erwartungswert über die GEFS-Streuung der Residuallast; oberhalb des Knicks höher, weil die Kurve
+dort konvex ist) und `mo_preis_hoch` (Kurve beim P90 der Residuallast). Mit `merit_order: basis`
+ersetzt `mo_preis` das Tagesmittel als Bezug: gelernt wird `(Preis − mo_preis) / gk_niveau`, und die
+Kurve trägt die Prognose auch dorthin, wo das Training kaum Stunden hatte. `scarcity_weight` w
+gewichtet Preiszeilen mit `1 + w · min(2, max(0, (R − 50 GW) / 10 GW))`, und
+`calibrate_residual_gw` verschiebt P10/P90 nach der Kalibrierung je Vorlauftag zusätzlich je
+Klasse der prognostizierten Residuallast ([BACKTEST.md Kap. 6](BACKTEST.md)).
+
 **Out-of-Fold-Eingänge.** Würde Stufe 2 im Training mit Stufe-1-Prognosen lernen, die auf
 denselben Zeilen trainiert wurden, wären diese Eingänge zu gut, und Stufe 2 würde ihnen im
 Betrieb zu sehr vertrauen. Deshalb teilt das Training die Ausgabetage in drei zeitlich
@@ -671,6 +688,7 @@ zum Ausgabezeitpunkt veröffentlicht war. Als Gegenprobe gibt es die Gruppe `pre
 | `wetter_frei` | `weather` und die Gruppen von `frei` |
 | `wetter_frei_gk_skaliert` | `weather` und die Gruppen von `frei_gk`, skaliert wie `frei_gk_skaliert` |
 | `wetter_gefs`, `wetter_frei_gefs`, `wetter_frei_gk_skaliert_gefs` | wie `wetter`, `wetter_frei` bzw. `wetter_frei_gk_skaliert`, dazu `gefs` (GEFS-Ensemble, [4.2](#42-merkmalsgruppen)); noch nicht im schlanken Stack (`ml-train bundle` lehnt sie ab) |
+| `wetter_frei_gk_skaliert_gefs_mo`, `…_mobasis`, `…_mobasis_gewichtet`, `…_mobasis_kal`, `…_mobasis_gewichtet_kal` | wie `wetter_frei_gk_skaliert_gefs`, dazu die Merit-Order-Kurve als Merkmal (`mo`) bzw. als Bezug (`mobasis`), knappe Stunden gewichtet (`gewichtet`, w = 1) und P10/P90 je Residuallastklasse unter 50, 50–58 und ab 58 GW kalibriert (`kal`) ([4.4](#44-stufe-2-preis)) |
 
 Ergebnisse der Ablation (Backtest 01/2025 bis 10/2026, alle Varianten auf denselben Stunden,
 Analyse in [`docs/analysen/prognose-de-lu-v2/`](analysen/prognose-de-lu-v2/README.md)):

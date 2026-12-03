@@ -1486,3 +1486,185 @@ def test_job_log_off_without_database(monkeypatch: pytest.MonkeyPatch) -> None:
     job.step("Merkmale bilden")
     # Zählerstand auch ohne Datenbank
     assert [s["progress"] for s in seen] == ["1/4, 0 % erledigt", "2/4, 25 % erledigt"]
+
+
+# --- Knappheit: Merit-Order-Basis, Gewichtung, Kalibrierung je Klasse, Spitzenkennzahlen ------
+
+
+def test_merit_order_curve_fits_knee_and_extrapolates() -> None:
+    """@relation(SWR-MLT-035, scope=function)"""
+    from ml_train.merit_order import MeritOrderCurve
+
+    rng = np.random.default_rng(3)
+    r = rng.uniform(20, 66, 4000)
+    z = 0.2 + 0.015 * r + 0.008 * np.maximum(0, r - 58) ** 2 + rng.normal(0, 0.03, len(r))
+    mo = MeritOrderCurve.fit(r, z)
+    assert abs(mo.knee - 58) <= 2
+    assert mo.c > 0
+    # über den Trainingsbereich hinaus steigt die Kurve weiter
+    assert mo.z(np.array([70.0]))[0] > mo.z(np.array([66.0]))[0] + 0.1
+    # Erwartungswert über die Streuung: oberhalb des Knicks höher, ohne Streuung gleich
+    x = np.array([62.0, 62.0])
+    zm = mo.z_mean(x, np.array([0.0, 4.0]))
+    assert zm[0] == pytest.approx(mo.z(x)[0])
+    assert zm[1] > zm[0]
+    assert MeritOrderCurve.from_dict(mo.to_dict()) == mo
+    with pytest.raises(ValueError, match="zu wenige"):
+        MeritOrderCurve.fit(np.array([30.0, 40.0]), np.array([1.0, 1.0]))
+
+
+def test_merit_order_basis_trains_predicts_and_loads(snap, cfg_v2, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """@relation(SWR-MLT-035, SWR-MLT-036, SWR-MLT-037, scope=function)"""
+    from ml_train.models import MO_COLUMNS
+    from ml_train.registry import Registry
+
+    cfg_v2.lgbm.n_estimators = 20
+    cfg_v2.calibration.months = 3
+    cfg_v2.calibration.min_rows = 50
+    v = cfg_v2.variant("frei_gk_skaliert").model_copy(
+        update={
+            "name": "frei_gk_mobasis",
+            "merit_order": "basis",
+            "scarcity_weight": 1.0,
+            "calibrate_residual_gw": [40.0],
+        }
+    )
+    cfg_v2.variants.append(v)
+    fb = FeatureBuilder(snap, cfg_v2)
+    frame = fb.build([date(2022, 7, 1) + pd.Timedelta(days=i) for i in range(0, 420, 3)])
+    m = TwoStageModel(cfg_v2, v)
+    w = m._weights(cfg_v2.stage2[0], frame)
+    assert w is not None
+    r = m._actual_residual_gw(frame)
+    low, high = r < 50, r > 60
+    assert low.any() and high.any()
+    assert np.allclose(w[low], 1.0)
+    assert np.allclose(w[high], 1.0 + np.clip((r[high] - 50) / 10, 0, 2))
+    assert m._weights(cfg_v2.stage1[0], frame) is None
+    m.fit(frame)
+    assert m.merit_order is not None
+    price = m.stage2["da_price_de_lu"]
+    assert price.center == "mo_preis" and price.scale == "gk_niveau"
+    assert set(MO_COLUMNS) <= set(price.features)
+    assert price.class_col == "s1_residual_load" and price.class_edges == [40000.0]
+    assert price.class_shifts and all(
+        set(sh) == {"q10", "q90"} for sh in price.class_shifts.values()
+    )
+    assert "gk_niveau" in m.features() and not set(MO_COLUMNS) & set(m.features())
+    test = fb.build([date(2023, 9, 1)])
+    out = m.predict(test)["da_price_de_lu"]
+    assert out["q50"].notna().all()
+    reg = Registry(str(tmp_path), cfg_v2)
+    ver = reg.register(m, {"snapshot_id": "synthetic"}, None, "champion")
+    loaded = reg.load(ver, tmp_path / "cache")
+    assert loaded.merit_order == m.merit_order
+    assert loaded.stage2["da_price_de_lu"].class_shifts == price.class_shifts
+    pd.testing.assert_frame_equal(out, loaded.predict(test)["da_price_de_lu"])
+
+
+def test_merit_order_needs_grenzkosten(snap, cfg_v2) -> None:  # type: ignore[no-untyped-def]
+    """@relation(SWR-MLT-035, scope=function)"""
+    groups = cfg_v2.variant("frei").groups
+    with pytest.raises(ValueError, match="grenzkosten"):
+        Variant(name="x", groups=groups, merit_order="merkmal")
+    no_s1 = [g for g in groups if g != "stage1"]
+    for opt in ({"scarcity_weight": 1.0}, {"calibrate_residual_gw": [55.0]}):
+        with pytest.raises(ValueError, match="stage1"):
+            Variant(name="x", groups=no_s1, **opt)
+    # mehrere Preisziele: eine Kurve passt nicht für alle
+    cfg_v2.lgbm.n_estimators = 5
+    v = cfg_v2.variant("frei_gk_skaliert").model_copy(update={"merit_order": "merkmal"})
+    cfg_v2.stage2 = [*cfg_v2.stage2, cfg_v2.stage2[0].model_copy(update={"code": "da_price_at"})]
+    fb = FeatureBuilder(snap, cfg_v2)
+    frame = fb.build([date(2022, 10, 1) + pd.Timedelta(days=i) for i in range(0, 60, 6)])
+    with pytest.raises(ValueError, match="genau ein Preisziel"):
+        TwoStageModel(cfg_v2, v).fit(frame)
+
+
+def test_class_shift_moves_only_its_class() -> None:
+    """@relation(SWR-MLT-037, scope=function)"""
+    from ml_train.config import LgbmParams
+    from ml_train.models import QuantileModel
+
+    rng = np.random.default_rng(1)
+    X = pd.DataFrame(
+        {"x": rng.normal(size=400), "r": np.r_[np.full(200, 30e3), np.full(200, 60e3)]}
+    )
+    X["lead_day"] = 1
+    y = X["x"].to_numpy() + np.where(X["r"] > 50e3, rng.normal(0, 3, 400), rng.normal(0, 0.3, 400))
+    p = LgbmParams(num_leaves=4, n_estimators=10, n_jobs=1)
+    m = QuantileModel("y", [0.1, 0.5, 0.9], ["x"], p).fit(X, y)
+    m.class_col, m.class_edges = "r", [50e3]
+    from ml_train.config import CalibrationConfig
+
+    cal = CalibrationConfig(months=1, min_rows=50)
+    lead = m.calibration_shifts(X, y, cal)
+    cls = m.calibration_class_shifts(X, y, cal, lead)
+    assert set(cls) == {0, 1}
+    # die laute Klasse bekommt das breitere Band
+    assert cls[1]["q90"] > cls[0]["q90"] and cls[1]["q10"] < cls[0]["q10"]
+    m.shifts, m.class_shifts = lead, cls
+    out = m.predict(X)
+    high = (X["r"] > 50e3).to_numpy()
+    width = (out["q90"] - out["q10"]).to_numpy()
+    assert width[high].mean() > 2 * width[~high].mean()
+
+
+def test_score_reports_peak_hours() -> None:
+    """@relation(SWR-MLT-049, scope=function)"""
+    from ml_train.metrics import add_context, peak_rows, score
+
+    ts = pd.date_range("2025-01-01", periods=24 * 60, freq="h", tz="UTC")
+    actual = np.r_[100 + np.random.default_rng(2).normal(0, 5, len(ts) - 100), np.full(100, 600.0)]
+    pred = pd.DataFrame(
+        {
+            "ts": ts,
+            "issue_time": ts.floor("D") - pd.Timedelta(hours=16),
+            "lead_day": 1,
+            "target": "da_price_de_lu",
+            "method": "m",
+            "actual": actual,
+            "q50": np.full(len(ts), 100.0),
+            "q10": 80.0,
+            "q90": 120.0,
+        }
+    )
+    peak = peak_rows(pred)
+    assert peak[-100:].all() and peak.sum() < 0.2 * len(ts)
+    s = score(add_context(pred), ["method", "target"]).iloc[0]
+    assert s["mae_spitze"] > 3 * s["mae"]
+    assert s["ueber_p90_spitze"] > 0.5
+    assert s["n_spitze"] == peak.sum()
+    assert s["tagesfehler_p95"] > 0
+
+
+def test_compare_weights_peak_hours() -> None:
+    """Ein Challenger, der Spitzen glättet, verliert mit ``spike_weight``, sonst gewinnt er.
+
+    @relation(SWR-MLT-054, scope=function)
+    """
+    from ml_train.config import PromotionRule
+
+    ts = pd.date_range("2025-01-01", periods=24 * 60, freq="h", tz="UTC")
+    rng = np.random.default_rng(0)
+    actual = 100 + rng.normal(0, 10, len(ts))
+    actual[::20] += 400
+    base = pd.DataFrame(
+        {
+            "ts": ts,
+            "issue_time": ts.floor("D") - pd.Timedelta(hours=16),
+            "lead_day": 1,
+            "target": "da_price_de_lu",
+            "actual": actual,
+        }
+    )
+    peak = np.zeros(len(ts), dtype=bool)
+    peak[::20] = True
+    # Champion: trifft Spitzen zu einem Viertel, im Normalbereich deutlich daneben
+    champ = base.assign(q50=np.where(peak, actual - 300, actual + 25))
+    # Challenger: im Normalbereich genau, Spitzen ganz geglättet
+    chall = base.assign(q50=np.where(peak, actual - 400, actual))
+    for d in (champ, chall):
+        d["q10"], d["q90"] = d["q50"] - 1, d["q50"] + 1
+    assert compare(champ, chall, PromotionRule()).promote
+    assert not compare(champ, chall, PromotionRule(spike_weight=0.5)).promote

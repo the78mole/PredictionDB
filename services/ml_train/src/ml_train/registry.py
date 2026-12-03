@@ -152,7 +152,9 @@ def year_weights(years: pd.Series, recent: int) -> pd.Series:
     return (recent - (years.max() - years)).clip(lower=1)
 
 
-def _weighted_by_year(ctx: pd.DataFrame, metric: str, recent: int) -> pd.DataFrame:
+def _weighted_by_year(
+    ctx: pd.DataFrame, metric: str, recent: int, count: str = "n"
+) -> pd.DataFrame:
     """Verlust je Ziel und Verfahren, Zeilen nach Jahr (Ortszeit) gewichtet.
 
     Jede Zeile zählt mit dem Gewicht ihres Jahres (:func:`year_weights`), ein Teiljahr also nur
@@ -162,7 +164,7 @@ def _weighted_by_year(ctx: pd.DataFrame, metric: str, recent: int) -> pd.DataFra
         # Pinball nur, wo alle Quantile da sind; sonst zählte ``n`` mehr Zeilen als der Mittelwert
         ctx = ctx[ctx["q10"].notna().to_numpy() & ctx["q90"].notna().to_numpy()]
     s = score(ctx, ["method", "target", "year"])
-    w = year_weights(s["year"], recent) * s["n"]
+    w = year_weights(s["year"], recent) * s[count]
     s = s.assign(wv=w * s[metric], w=w.where(s[metric].notna(), 0))
     agg = s.groupby(["target", "method"])[["wv", "w"]].sum()
     return (agg["wv"] / agg["w"]).unstack("method")
@@ -171,6 +173,7 @@ def _weighted_by_year(ctx: pd.DataFrame, metric: str, recent: int) -> pd.DataFra
 def _compare_rows(
     champion: pd.DataFrame, challenger: pd.DataFrame, rule: PromotionRule, cls: str, ref: str
 ) -> tuple[list[str], pd.DataFrame, pd.DataFrame] | None:
+    """@relation(SWR-MLT-051, SWR-MLT-054, scope=function)"""
     a = champion.assign(method="champion")
     b = challenger.assign(method="challenger")
     both = common_rows(pd.concat([a, b], ignore_index=True), ["champion", "challenger"])
@@ -179,6 +182,11 @@ def _compare_rows(
     ctx = add_context(both)
     metric = "pinball" if ctx["q10"].notna().all() else "pinball50"
     overall = _weighted_by_year(ctx, metric, rule.recent_weight)
+    if rule.spike_weight > 0:
+        # Spitzenstunden gehen mit eigenem Gewicht ein: geglättete Spitzen kosten den Challenger
+        peak = _weighted_by_year(ctx, f"{metric}_spitze", rule.recent_weight, "n_spitze")
+        w = rule.spike_weight
+        overall = (1 - w) * overall + w * peak.reindex_like(overall)
     overall["gain"] = 1 - overall["challenger"] / overall["champion"]
     groups = score(ctx, ["method", "target", "lead_day", "season"])
     gp = groups.pivot_table(
@@ -205,7 +213,7 @@ def _compare_rows(
         bad = g[(g["n"] >= rule.min_group_n) & (g["loss"] > rule.max_group_loss)]
         for (target, lead, season), row in bad.iterrows():
             reasons.append(f"{target} Tag {lead} {season}: {row['loss']:+.1%} schlechter ({label})")
-    info = {"class": cls, "reference": ref, "metric": metric}
+    info = {"class": cls, "reference": ref, "metric": metric, "spike_weight": rule.spike_weight}
     return reasons, overall.reset_index().assign(**info), g.reset_index().assign(**info)
 
 

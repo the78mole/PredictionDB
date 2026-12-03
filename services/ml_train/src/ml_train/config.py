@@ -304,6 +304,42 @@ class Variant(BaseModel):
     #: Ziel zusätzlich durch diese Merkmalsspalte teilen, je Ziel-Code (z. B. Preis durch
     #: ``gk_niveau``): Abweichungen werden relativ zum Niveau gelernt, nicht in EUR/MWh
     scale: dict[str, str] = Field(default_factory=dict)
+    #: Merit-Order-Basis für den Preis (braucht ``grenzkosten`` und ``stage1``): ``merkmal``
+    #: gibt der Stufe 2 den Kurvenpreis bei der prognostizierten Residuallast als Merkmal,
+    #: ``basis`` lernt zusätzlich nur die Abweichung davon (statt vom Vortagesmittel)
+    merit_order: Literal["aus", "merkmal", "basis"] = "aus"
+    #: Gewicht knapper Stunden im Training der Stufe 2: ``1 + scarcity_weight`` je 10 GW
+    #: Ist-Residuallast über :data:`SCARCITY_FROM_GW`, höchstens ``1 + 2·scarcity_weight``
+    scarcity_weight: float = Field(default=0.0, ge=0.0)
+    #: Grenzen (GW prognostizierte Residuallast), an denen die Kalibrierung der äußeren
+    #: Preisquantile zusätzlich je Klasse verschoben wird; leer = nur je Vorlauftag
+    calibrate_residual_gw: list[float] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _needs_stage1(self) -> Variant:
+        """Merit-Order, Gewichtung und Klassenkalibrierung brauchen die Residuallast aus
+        Stufe 1, die Merit-Order-Kurve zusätzlich ``gk_niveau``.
+
+        @relation(SWR-MLT-035, SWR-MLT-036, SWR-MLT-037, scope=function)
+        """
+        used = [
+            name
+            for name, on in (
+                ("merit_order", self.merit_order != "aus"),
+                ("scarcity_weight", self.scarcity_weight > 0),
+                ("calibrate_residual_gw", bool(self.calibrate_residual_gw)),
+            )
+            if on
+        ]
+        if used and "stage1" not in self.groups:
+            raise ValueError(f"Variante {self.name!r}: {', '.join(used)} braucht die Gruppe stage1")
+        if self.merit_order != "aus" and "grenzkosten" not in self.groups:
+            raise ValueError(f"Variante {self.name!r}: merit_order braucht die Gruppe grenzkosten")
+        return self
+
+
+#: Ab dieser Ist-Residuallast (GW) zählen Stunden im Training stärker (``scarcity_weight``)
+SCARCITY_FROM_GW = 50.0
 
 
 class BacktestConfig(BaseModel):
@@ -422,6 +458,9 @@ class PromotionRule(BaseModel):
     #: Werten mehr als so viel schlechter (``None`` = keine Grenze je Gruppe)
     max_group_loss: float | None = None
     min_group_n: int = 200
+    #: Anteil des Verlusts in Spitzenstunden (oberste 10 % je Ziel und Monat) am Vergleich:
+    #: verglichen wird ``(1 - w)·Pinball + w·Pinball_Spitze``; 0 = nur alle Stunden
+    spike_weight: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 class ModelConfig(BaseModel):

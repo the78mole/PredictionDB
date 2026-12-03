@@ -27,6 +27,12 @@ on:
       to:
         description: Ende des Snapshots (JJJJ-MM-TT, leer = übermorgen)
         default: ""
+      report:
+        description: >-
+          Bericht nach GHCR und Pages neu bauen (aus für Probeläufe einzelner Varianten, sonst
+          ersetzt der Lauf den Modellvergleich auf Pages)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -205,6 +211,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Bericht nach GHCR
+        if: inputs.report
         run: |
           uv run --no-sync ml-train --config "$CONFIG" registry --registry registry \
             push-report --backtest bt
@@ -274,6 +281,7 @@ jobs:
   pages:
     name: Pages neu bauen
     needs: merge
+    if: inputs.report
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
