@@ -46,6 +46,8 @@ from ml_train.merit_order import Z90, MeritOrderCurve
 RESIDUAL = "s1_residual_load"
 #: Merkmale der Merit-Order-Basis (aus Stufe 1, Grenzkostenniveau und GEFS-Streuung)
 MO_COLUMNS = ["mo_z", "mo_preis", "mo_preis_ens", "mo_preis_hoch"]
+#: Bezug von ``merit_order: misch``: Mittel aus Kurvenpreis und ``center`` des Preisziels
+MO_MIX = "mo_misch"
 #: Bezugsniveau der Merit-Order-Kurve (Gruppe ``grenzkosten``)
 MO_LEVEL = "gk_niveau"
 #: Streuung der GEFS-Kapazitätsfaktoren und der zugehörige Bestand (MW) für die Streuung der
@@ -345,6 +347,8 @@ class TwoStageModel:
         price = t.role == "price"
         if price and self.variant.merit_order == "basis":
             center = "mo_preis"
+        elif price and self.variant.merit_order == "misch":
+            center = MO_MIX
         m = QuantileModel(
             t.code, self.cfg.quantiles, features, self.cfg.lgbm, normalize, center, scale
         )
@@ -434,7 +438,23 @@ class TwoStageModel:
         X["mo_preis"] = lvl * X["mo_z"].to_numpy()
         X["mo_preis_ens"] = lvl * mo.z_mean(r, s)
         X["mo_preis_hoch"] = lvl * mo.z(r + Z90 * s)
+        if self.variant.merit_order == "misch":
+            X[MO_MIX] = self._mix(X)
         return X
+
+    def _mix(self, X: pd.DataFrame) -> np.ndarray:
+        """Halb Kurvenpreis, halb bisheriger Bezug des Preisziels; ohne Bezug der Kurvenpreis.
+
+        @relation(SWR-MLT-035, scope=function)
+        """
+        mo = X["mo_preis"].to_numpy(dtype=np.float64)
+        price = [t for t in self.cfg.stage2 if t.role == "price"]
+        col = price[0].center if price else None
+        if not col or col not in X:
+            return mo
+        ref = X[col].to_numpy(dtype=np.float64)
+        out: np.ndarray = np.where(np.isfinite(ref), 0.5 * (mo + ref), mo)
+        return out
 
     def _weights(self, t: StageTarget, frame: FeatureFrame) -> np.ndarray | None:
         """Gewichte knapper Stunden für den Preis (``variant.scarcity_weight``).
@@ -466,6 +486,8 @@ class TwoStageModel:
             cols.append(RESIDUAL)
             if self.uses_merit_order:
                 cols += MO_COLUMNS
+            if self.variant.merit_order == "misch":
+                cols.append(MO_MIX)
         return cols
 
     # Training und Prognose --------------------------------------------------------------------
