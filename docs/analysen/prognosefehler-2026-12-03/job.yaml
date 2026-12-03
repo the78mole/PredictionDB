@@ -4,6 +4,8 @@ title: Prognosefehler der Champion-Prognose für Donnerstag, 03.12.2026
 question: >
   Erstelle bitte eine Analyse, warum wir für morgen (Donnerstag, 03.12.2026) so sehr
   daneben lagen. Schaue auch bitte, ob Du Nachrichten dazu findest, die Erklärungen liefern.
+  Nachtrag vom 03.12.2026: Verfeinere heute Abend die Analyse, sobald die echten Lastdaten
+  vorhanden sind.
 requested_by: Maulwurf
 kind: custom
 inputs:
@@ -18,13 +20,15 @@ inputs:
     reihen: {preis: 4169/DE-LU, last_prognose: 411/DE, residuallast_prognose: 4362/DE,
              wind_onshore_prognose: 123/DE, wind_offshore_prognose: 3791/DE,
              pv_prognose: 125/DE, last: 410/DE, wind_onshore: 4067/DE,
-             wind_offshore: 1225/DE, pv: 4068/DE}
+             wind_offshore: 1225/DE, pv: 4068/DE, residuallast: 4359/DE}
     historie_ab: 2021-01-01        # nur preis und residuallast_prognose; übrige ab 2026-10-01
     sonst_ab: 2026-10-01
   energy_charts:                   # CC BY 4.0, Energy-Charts.info (Fraunhofer ISE)
     uenb_prognose_liefertag: [wind_onshore, wind_offshore, load]   # public_power_forecast, day-ahead
     preise_nachbarn: [AT, BE, CH, CZ, DK1, DK2, FR, IT-North, NL, NO2, PL, SE4]
     preise_zeitraum: {von: 2026-12-01, bis: 2026-12-03}
+    erzeugung_de: public_power     # Ist-Nettoerzeugung je Energieträger, Vortag und Liefertag
+    handel_de: cbet                # Handelssaldo je Nachbarland, + = Import, Vortag und Liefertag
   manual:
     nachrichten: manuell/nachrichten.csv   # Quelle und URL je Wert, im README Abschnitt "Nachrichten"
 method:
@@ -38,9 +42,14 @@ method:
   kontrafaktisch: Preis aus der Ist-Kurve seit 28.10. (Median je Klasse) einmal mit ÜNB-Wind,
     einmal mit Modellwind; Anteil des Fehlers durch Wind und durch die Kurve
   nachbarn: Tagesmittel Day-Ahead je Zone 01.-03.12., Abstand zu DE-LU
+  ist_vergleich: Nachtrag mit Ist-Werten des Liefertags (SMARD) für Wind, PV, Last und
+    Residuallast gegen ÜNB-Prognose und Modell D+2/D+1, Tagesmittel, 13-17 Uhr und MAE je Stunde
+  deckung: Ist-Erzeugung je Energieträger und Handelssaldo je Land (Energy-Charts),
+    Tagesmittel Liefertag gegen Vortag
   metrics: [tagesmittel, mae, bias, max]
 outputs:
   tables: [zusammenfassung, stunden_03_12, eingaenge, trefferbilanz_d2, preis_je_residuallast,
-           hohe_residuallast_jahre, kontrafaktisch, nachbarpreise, nachrichten]
-  figures: [stunden_03_12, trefferbilanz_d2, preis_je_residuallast]
+           hohe_residuallast_jahre, kontrafaktisch, nachbarpreise, nachrichten, ist_vergleich,
+           deckung]
+  figures: [stunden_03_12, trefferbilanz_d2, preis_je_residuallast, ist_wind_deckung]
 schedule: once

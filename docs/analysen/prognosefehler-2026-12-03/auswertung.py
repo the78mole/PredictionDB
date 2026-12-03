@@ -27,7 +27,16 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yaml
-from daten import TZ, ec_preis, ec_uenb_prognose, pages_json, pages_ziel, smard_reihe
+from daten import (
+    TZ,
+    ec_erzeugung,
+    ec_handel,
+    ec_preis,
+    ec_uenb_prognose,
+    pages_json,
+    pages_ziel,
+    smard_reihe,
+)
 
 ORDNER = Path(__file__).resolve().parent
 TAB = ORDNER / "tabellen"
@@ -55,6 +64,11 @@ def mae(a: pd.Series, b: pd.Series) -> float:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", type=Path, required=True)
+    ap.add_argument(
+        "--ist-teilweise",
+        action="store_true",
+        help="nur zum Testen: Ist-Werte des Liefertags dürfen unvollständig sein",
+    )
     args = ap.parse_args()
     cache: Path = args.cache
     cache.mkdir(parents=True, exist_ok=True)
@@ -202,6 +216,93 @@ def main() -> None:
     ein["differenz_gw"] = ein.modell_d2_gw - ein.uenb_prognose_gw
     ein.round(2).to_csv(TAB / "eingaenge.csv", index=False)
 
+    # ---- Nachtrag: Ist-Werte des Liefertags (SMARD) -------------------------------------
+    st["wind_ist"] = tag(h.wind_onshore + h.wind_offshore, lt)
+    st["pv_ist"] = tag(h.pv, lt)
+    st["last_ist"] = tag(h["last"], lt)
+    st["residual_ist"] = tag(h.residuallast, lt)
+    st["wind_modell_d1"] = m1.wind_on + m1.wind_off
+    st["residual_modell"] = st.last_modell - st.wind_modell - st.pv_modell
+    ist_luecken = {
+        c: soll - int(st[c].notna().sum())
+        for c in ["wind_ist", "pv_ist", "last_ist", "residual_ist"]
+    }
+    if any(ist_luecken.values()) and not args.ist_teilweise:
+        raise RuntimeError(f"Ist-Werte des Liefertags unvollständig: {ist_luecken}")
+
+    def nm(a: pd.Series, b: pd.Series) -> float:
+        return float((a - b).abs().mean()) / 1000
+
+    nachm = ("13:00", "16:59")
+    iv_zeilen = [
+        ["Wind gesamt", st.wind_ist, st.wind_uenb, st.wind_modell, st.wind_modell_d1],
+        [
+            "Wind 13-17 Uhr",
+            st.wind_ist.between_time(*nachm),
+            st.wind_uenb.between_time(*nachm),
+            st.wind_modell.between_time(*nachm),
+            st.wind_modell_d1.between_time(*nachm),
+        ],
+        ["PV", st.pv_ist, st.pv_uenb, st.pv_modell, m1.pv],
+        ["Last", st.last_ist, st.last_uenb, st.last_modell, m1["last"]],
+        [
+            "Residuallast",
+            st.residual_ist,
+            st.residual_uenb,
+            st.residual_modell,
+            m1["last"] - st.wind_modell_d1 - m1.pv,
+        ],
+    ]
+    ist_vgl = pd.DataFrame(
+        [
+            {
+                "groesse": name,
+                "ist_gw": ist_s.mean() / 1000,
+                "uenb_prognose_gw": u.mean() / 1000,
+                "modell_d2_gw": md2.mean() / 1000,
+                "modell_d1_gw": md1.mean() / 1000,
+                "mae_uenb_gw": nm(u, ist_s),
+                "mae_modell_d2_gw": nm(md2, ist_s),
+                "mae_modell_d1_gw": nm(md1, ist_s),
+            }
+            for name, ist_s, u, md2, md1 in iv_zeilen
+        ]
+    )
+    ist_vgl.round(2).to_csv(TAB / "ist_vergleich.csv", index=False)
+
+    # ---- Nachtrag: Deckung der Residuallast (Energy-Charts) ----------------------------
+    vt_ts = pd.Timestamp(vortag, tz=TZ)
+    dv = vt_ts.tz_convert("UTC").strftime("%Y-%m-%dT%H:%MZ")
+    erz = ec_erzeugung("de", dv, utc_bis, cache)
+    erz = erz[[c for c in erz.columns if "share" not in c.lower()]] / 1000
+    handel = ec_handel("de", dv, utc_bis, cache)
+    erz_lt = tag(erz, lt)
+    erz_luecken = int(len(erz_lt) - erz_lt["Load"].notna().sum()) + soll - len(erz_lt)
+    if erz_luecken and not args.ist_teilweise:
+        raise RuntimeError(f"Energy-Charts-Erzeugung des Liefertags unvollständig: {erz_luecken}")
+    deck = pd.concat(
+        [
+            pd.DataFrame(
+                {
+                    "quelle": "erzeugung",
+                    "vortag_gw": tag(erz, vortag).mean(),
+                    "liefertag_gw": erz_lt.mean(),
+                }
+            ),
+            pd.DataFrame(
+                {
+                    "quelle": "handel",
+                    "vortag_gw": tag(handel, vortag).mean(),
+                    "liefertag_gw": tag(handel, lt).mean(),
+                }
+            ),
+        ]
+    )
+    deck["differenz_gw"] = deck.liefertag_gw - deck.vortag_gw
+    deck.index.name = "kategorie"
+    deck.round(2).to_csv(TAB / "deckung.csv")
+    handel_lt = tag(handel, lt)
+
     # ---- Trefferbilanz D+2 seit Beginn der Pages-Prognose -------------------------------
     index = pages_json(str(pr["verlauf"]), cache, neu=True)
     tb_zeilen = []
@@ -345,6 +446,15 @@ def main() -> None:
         "residual_uenb_gw": st.residual_uenb.mean() / 1000,
         "residual_uenb_max_gw": st.residual_uenb.max() / 1000,
         "residual_modellwind_gw": st.residual_modellwind.mean() / 1000,
+        "wind_ist_gw": st.wind_ist.mean() / 1000,
+        "wind_ist_13_17_gw": st.wind_ist.between_time(*nachm).mean() / 1000,
+        "last_ist_gw": st.last_ist.mean() / 1000,
+        "residual_ist_gw": st.residual_ist.mean() / 1000,
+        "residual_ist_max_gw": st.residual_ist.max() / 1000,
+        "gas_ist_gw": float(erz_lt["Fossil gas"].mean()),
+        "gas_ist_max_gw": float(erz_lt["Fossil gas"].max()),
+        "import_ist_gw": float(handel_lt["sum"].mean()),
+        "import_ist_max_gw": float(handel_lt["sum"].max()),
         "stunden_03_12_ab_55gw": stunden_lt_hoch,
         "kurve_modellwind": st.kurve_modellwind.mean(),
         "kurve_uenb": st.kurve_uenb.mean(),
@@ -452,6 +562,62 @@ def main() -> None:
     fig.savefig(GRA / "preis_je_residuallast.png", dpi=130)
     plt.close(fig)
 
+    fig, (c1, c2) = plt.subplots(2, 1, figsize=(9, 7), sharex=True)
+    c1.step(xs, st.wind_ist / 1000, where="mid", color="#111", lw=2, label="Wind Ist")
+    c1.step(xs, st.wind_uenb / 1000, where="mid", color="#c0392b", label="ÜNB-Prognose")
+    c1.step(xs, st.wind_modell / 1000, where="mid", color="#2c5d9e", label="Modell D+2 (01.12.)")
+    c1.step(
+        xs,
+        st.wind_modell_d1 / 1000,
+        where="mid",
+        color="#2c5d9e",
+        ls=":",
+        label="Modell D+1 (02.12.)",
+    )
+    c1.set_ylabel("Wind on+offshore GW")
+    c1.legend(fontsize=7)
+    c1.set_title("Do 03.12.2026: Wind und Deckung der Last (Ist)")
+    gruppen = {
+        "Braunkohle": ["Fossil brown coal / lignite"],
+        "Steinkohle": ["Fossil hard coal"],
+        "Erdgas": ["Fossil gas", "Fossil coal-derived gas"],
+        "Öl": ["Fossil oil"],
+        "Biomasse, Wasser, Müll, Sonst.": [
+            "Biomass",
+            "Hydro Run-of-River",
+            "Hydro water reservoir",
+            "Waste",
+            "Others",
+            "Geothermal",
+        ],
+        "Pumpspeicher (netto)": ["Hydro pumped storage", "Hydro pumped storage consumption"],
+        "Wind": ["Wind onshore", "Wind offshore"],
+        "PV": ["Solar"],
+    }
+    farben = [
+        "#6b4f3a",
+        "#333333",
+        "#e67e22",
+        "#8e44ad",
+        "#27ae60",
+        "#2980b9",
+        "#7fb3d5",
+        "#f4d03f",
+        "#bbbbbb",
+    ]
+    flaechen = {k: erz_lt[[c for c in v if c in erz_lt]].sum(axis=1) for k, v in gruppen.items()}
+    flaechen["Import (Saldo)"] = handel_lt["sum"].reindex(erz_lt.index).clip(lower=0)
+    xe = erz_lt.index.tz_localize(None)
+    c2.stackplot(xe, *flaechen.values(), labels=list(flaechen), colors=farben, step="mid")
+    c2.step(xe, erz_lt["Load"], where="mid", color="#c0392b", lw=1.5, label="Last")
+    c2.set_ylabel("GW")
+    c2.legend(fontsize=6, loc="lower right", ncol=3, framealpha=0.9)
+    c2.xaxis.set_major_formatter(mdates.DateFormatter("%H"))
+    c2.set_xlabel("Stunde (Ortszeit)")
+    fig.tight_layout()
+    fig.savefig(GRA / "ist_wind_deckung.png", dpi=130)
+    plt.close(fig)
+
     # ---- Laufprotokoll ------------------------------------------------------------------
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False, cwd=ORDNER
@@ -484,15 +650,17 @@ def main() -> None:
         "zeitraum_gasregime": [str(reg.index.min()), str(reg.index.max())],
         "stunden_gasregime": len(reg),
         "stunden_liefertag_soll": soll,
+        "ist_luecken_liefertag": ist_luecken,
+        "erzeugung_luecken_liefertag": erz_luecken,
+        "stunden_handel_liefertag": int(handel_lt["sum"].notna().sum()),
         "nachrichten_sha256": sha(ORDNER / "manuell" / "nachrichten.csv"),
         "nachrichten_werte": len(nachr),
         "annahmen": [
             *annahmen,
-            "Residuallast als ÜNB-Day-Ahead-Prognose, weil der Preis am Vortag auf Prognosen "
-            "entsteht und Ist-Werte für den Liefertag beim Lauf fehlten",
+            "Preiskurve und Kontrafaktik mit der ÜNB-Day-Ahead-Residuallast, weil der Preis am "
+            "Vortag auf Prognosen entsteht; Ist-Werte nur im Nachtrag (ist_vergleich, deckung)",
             "Kontrafaktische Kurve: Median je 5-GW-Klasse seit 28.10., linear interpoliert, "
             "oberhalb der letzten Klasse mit mindestens 10 Stunden konstant",
-            "Ist-Wind des Liefertags fehlte beim Lauf; Windfehler dort gegen ÜNB-Prognose",
         ],
     }
     (TAB / "lauf.json").write_text(json.dumps(lauf, indent=1, ensure_ascii=False) + "\n")
