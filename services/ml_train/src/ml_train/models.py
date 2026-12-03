@@ -392,8 +392,9 @@ class TwoStageModel:
                 f"Variante {self.variant.name!r}: merit_order braucht stage1 und grenzkosten"
             )
         price = [t.code for t in self.cfg.stage2 if t.role == "price"]
-        if not price:
-            raise ValueError("merit_order braucht ein Preisziel in Stufe 2")
+        if len(price) != 1:
+            # eine Kurve, ein Bezug ``mo_preis``: mehrere Preisziele bräuchten je eine eigene
+            raise ValueError(f"merit_order braucht genau ein Preisziel in Stufe 2, nicht {price}")
         df = pd.DataFrame(
             {
                 "ts": frame.meta["ts"].to_numpy(),

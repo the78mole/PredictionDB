@@ -1533,7 +1533,13 @@ def test_merit_order_basis_trains_predicts_and_loads(snap, cfg_v2, tmp_path: Pat
     fb = FeatureBuilder(snap, cfg_v2)
     frame = fb.build([date(2022, 7, 1) + pd.Timedelta(days=i) for i in range(0, 420, 3)])
     m = TwoStageModel(cfg_v2, v)
-    assert m._weights(cfg_v2.stage2[0], frame) is not None
+    w = m._weights(cfg_v2.stage2[0], frame)
+    assert w is not None
+    r = m._actual_residual_gw(frame)
+    low, high = r < 50, r > 60
+    assert low.any() and high.any()
+    assert np.allclose(w[low], 1.0)
+    assert np.allclose(w[high], 1.0 + np.clip((r[high] - 50) / 10, 0, 2))
     assert m._weights(cfg_v2.stage1[0], frame) is None
     m.fit(frame)
     assert m.merit_order is not None
@@ -1558,11 +1564,20 @@ def test_merit_order_basis_trains_predicts_and_loads(snap, cfg_v2, tmp_path: Pat
 
 def test_merit_order_needs_grenzkosten(snap, cfg_v2) -> None:  # type: ignore[no-untyped-def]
     """@relation(SWR-MLT-035, scope=function)"""
+    groups = cfg_v2.variant("frei").groups
+    with pytest.raises(ValueError, match="grenzkosten"):
+        Variant(name="x", groups=groups, merit_order="merkmal")
+    no_s1 = [g for g in groups if g != "stage1"]
+    for opt in ({"scarcity_weight": 1.0}, {"calibrate_residual_gw": [55.0]}):
+        with pytest.raises(ValueError, match="stage1"):
+            Variant(name="x", groups=no_s1, **opt)
+    # mehrere Preisziele: eine Kurve passt nicht für alle
     cfg_v2.lgbm.n_estimators = 5
-    v = cfg_v2.variant("frei").model_copy(update={"name": "x", "merit_order": "merkmal"})
+    v = cfg_v2.variant("frei_gk_skaliert").model_copy(update={"merit_order": "merkmal"})
+    cfg_v2.stage2 = [*cfg_v2.stage2, cfg_v2.stage2[0].model_copy(update={"code": "da_price_at"})]
     fb = FeatureBuilder(snap, cfg_v2)
     frame = fb.build([date(2022, 10, 1) + pd.Timedelta(days=i) for i in range(0, 60, 6)])
-    with pytest.raises(ValueError, match="grenzkosten"):
+    with pytest.raises(ValueError, match="genau ein Preisziel"):
         TwoStageModel(cfg_v2, v).fit(frame)
 
 

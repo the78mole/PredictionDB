@@ -315,6 +315,28 @@ class Variant(BaseModel):
     #: Preisquantile zusätzlich je Klasse verschoben wird; leer = nur je Vorlauftag
     calibrate_residual_gw: list[float] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _needs_stage1(self) -> Variant:
+        """Merit-Order, Gewichtung und Klassenkalibrierung brauchen die Residuallast aus
+        Stufe 1, die Merit-Order-Kurve zusätzlich ``gk_niveau``.
+
+        @relation(SWR-MLT-035, SWR-MLT-036, SWR-MLT-037, scope=function)
+        """
+        used = [
+            name
+            for name, on in (
+                ("merit_order", self.merit_order != "aus"),
+                ("scarcity_weight", self.scarcity_weight > 0),
+                ("calibrate_residual_gw", bool(self.calibrate_residual_gw)),
+            )
+            if on
+        ]
+        if used and "stage1" not in self.groups:
+            raise ValueError(f"Variante {self.name!r}: {', '.join(used)} braucht die Gruppe stage1")
+        if self.merit_order != "aus" and "grenzkosten" not in self.groups:
+            raise ValueError(f"Variante {self.name!r}: merit_order braucht die Gruppe grenzkosten")
+        return self
+
 
 #: Ab dieser Ist-Residuallast (GW) zählen Stunden im Training stärker (``scarcity_weight``)
 SCARCITY_FROM_GW = 50.0

@@ -52,20 +52,30 @@ PEAK_SHARE = 0.1
 
 def peak_rows(pred: pd.DataFrame) -> np.ndarray:
     """Spitzenstunden: Ist-Wert unter den oberen :data:`PEAK_SHARE` seines Ziels im selben
-    Monat (Ortszeit), gerechnet über die übergebenen Zeilen.
+    Monat (Ortszeit).
 
-    Monatsweise, damit Spitzen in jedem Preisniveau zählen, nicht nur 2022.
+    Die Schwelle kommt aus den Ist-Werten je Lieferstunde (jede Stunde einmal, über alle
+    Verfahren und Vorlauftage der übergebenen Zeilen), damit jedes Verfahren dieselben
+    Spitzenstunden bekommt, auch wenn ihm Prognosen fehlen. Monatsweise, damit Spitzen in jedem
+    Preisniveau zählen, nicht nur 2022.
 
     @relation(SWR-MLT-049, scope=function)
     """
     if pred.empty or "ts" not in pred:
         return np.zeros(len(pred), dtype=bool)
-    month = pd.DatetimeIndex(pd.to_datetime(pred["ts"], utc=True)).tz_convert(BERLIN)
-    keys = [pred["target"].to_numpy() if "target" in pred else np.zeros(len(pred))]
-    keys.append(month.strftime("%Y-%m").to_numpy())
-    y = pd.Series(pred["actual"].to_numpy(dtype=np.float64), index=pred.index)
-    thr = y.groupby(keys).transform(lambda v: v.quantile(1 - PEAK_SHARE))
-    out: np.ndarray = (y >= thr).to_numpy() & np.isfinite(y.to_numpy())
+    ts = pd.to_datetime(pred["ts"], utc=True)
+    df = pd.DataFrame(
+        {
+            "target": pred["target"].to_numpy() if "target" in pred else "",
+            "ts": ts.to_numpy(),
+            "month": pd.DatetimeIndex(ts).tz_convert(BERLIN).strftime("%Y-%m").to_numpy(),
+            "actual": pred["actual"].to_numpy(dtype=np.float64),
+        }
+    )
+    hours = df[np.isfinite(df["actual"])].drop_duplicates(["target", "ts"])
+    thr = hours.groupby(["target", "month"])["actual"].quantile(1 - PEAK_SHARE).rename("thr")
+    t = df.join(thr, on=["target", "month"])["thr"].to_numpy()
+    out: np.ndarray = np.isfinite(df["actual"].to_numpy()) & (df["actual"].to_numpy() >= t)
     return out
 
 
@@ -78,7 +88,10 @@ def score(pred: pd.DataFrame, by: Sequence[str]) -> pd.DataFrame:
 
     @relation(SWR-MLT-041, SWR-MLT-049, scope=function)
     """
-    p = pred[np.isfinite(pred["actual"]) & np.isfinite(pred["q50"])].copy()
+    ok = np.isfinite(pred["actual"]) & np.isfinite(pred["q50"])
+    # Spitzenstunden aus allen Ist-Werten, bevor Zeilen ohne Prognose herausfallen
+    peak_all = peak_rows(pred)
+    p = pred[ok].copy()
     p["err"] = p["q50"] - p["actual"]
     p["abs"] = p["err"].abs()
     p["sq"] = p["err"] ** 2
@@ -98,7 +111,7 @@ def score(pred: pd.DataFrame, by: Sequence[str]) -> pd.DataFrame:
         p["covered"] = np.nan
     # Pinball nur über den Median (= MAE/2) ist auch für Punktprognosen definiert
     p["pinball50"] = p["abs"] / 2
-    peak = peak_rows(p)
+    peak = peak_all[ok.to_numpy()]
     for c in ("abs", "err", "pinball", "pinball50"):
         p[f"{c}_spitze"] = np.where(peak, p[c], np.nan)
     above = (y > p["q90"].to_numpy()) if "q90" in p else np.zeros(len(p), dtype=bool)
