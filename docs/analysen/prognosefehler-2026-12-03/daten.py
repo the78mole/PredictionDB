@@ -14,7 +14,9 @@ Teile übernommen aus ``../samstagspreis-2026-11-07/daten.py``.
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -56,9 +58,11 @@ def _schreibe_json(datei: Path, text: str) -> None:
     """Prüft das JSON und ersetzt die Cache-Datei atomar (kein halber Stand nach Abbruch)."""
     json.loads(text)
     datei.parent.mkdir(parents=True, exist_ok=True)
-    tmp = datei.with_name(f".{datei.name}.tmp")
-    tmp.write_text(text)
-    tmp.replace(datei)
+    # eigener Temp-Name je Schreibvorgang, damit parallele Läufe sich nicht stören
+    fd, name = tempfile.mkstemp(dir=datei.parent, prefix=f".{datei.name}.", suffix=".tmp")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    Path(name).replace(datei)
 
 
 def _lies_json(datei: Path) -> Any | None:

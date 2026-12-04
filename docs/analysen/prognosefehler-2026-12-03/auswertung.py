@@ -274,12 +274,23 @@ def main() -> None:
     vt_ts = pd.Timestamp(vortag, tz=TZ)
     dv = vt_ts.tz_convert("UTC").strftime("%Y-%m-%dT%H:%MZ")
     erz = ec_erzeugung("de", dv, utc_bis, cache)
-    erz = erz[[c for c in erz.columns if "share" not in c.lower()]] / 1000
+    # ohne Anteile und ohne Handelssaldo (der steht getrennt aus /cbet, sonst doppelt gezählt)
+    weg = ("share", "cross border")
+    erz = erz[[c for c in erz.columns if not any(w in c.lower() for w in weg)]] / 1000
     handel = ec_handel("de", dv, utc_bis, cache)
     erz_lt = tag(erz, lt)
-    erz_luecken = int(len(erz_lt) - erz_lt["Load"].notna().sum()) + soll - len(erz_lt)
-    if erz_luecken and not args.ist_teilweise:
-        raise RuntimeError(f"Energy-Charts-Erzeugung des Liefertags unvollständig: {erz_luecken}")
+
+    def luecken_je_reihe(df: pd.DataFrame) -> dict[str, int]:
+        # Reihen ohne jeden Wert am Liefertag gibt es nicht (z. B. Träger ohne Erzeugung)
+        gefuellt = [c for c in df.columns if df[c].notna().any()]
+        return {c: soll - int(df[c].notna().sum()) for c in gefuellt if df[c].notna().sum() < soll}
+
+    erz_fehlt = luecken_je_reihe(erz_lt) | luecken_je_reihe(tag(handel, lt))
+    if len(erz_lt) != soll:
+        erz_fehlt["stunden"] = soll - len(erz_lt)
+    erz_luecken = sum(erz_fehlt.values())
+    if erz_fehlt and not args.ist_teilweise:
+        raise RuntimeError(f"Energy-Charts-Erzeugung/Handel unvollständig: {erz_fehlt}")
     deck = pd.concat(
         [
             pd.DataFrame(
@@ -652,6 +663,7 @@ def main() -> None:
         "stunden_liefertag_soll": soll,
         "ist_luecken_liefertag": ist_luecken,
         "erzeugung_luecken_liefertag": erz_luecken,
+        "erzeugung_luecken_je_reihe": erz_fehlt,
         "stunden_handel_liefertag": int(handel_lt["sum"].notna().sum()),
         "nachrichten_sha256": sha(ORDNER / "manuell" / "nachrichten.csv"),
         "nachrichten_werte": len(nachr),
