@@ -316,6 +316,23 @@ variants:
     calibrate_residual_gw: [50, 58]
     requires_weather: true
     train_from: 2021-03-23
+  # Mischbezug: halb Kurvenpreis, halb Vortagesmittel (mobasis folgte am 12.12.2024 einem zu
+  # hohen Modellwind und lag 261 statt 159 EUR/MWh daneben), mit und ohne Gewichtung
+  - name: wetter_frei_gk_skaliert_gefs_momisch
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: misch
+    requires_weather: true
+    train_from: 2021-03-23
+  - name: wetter_frei_gk_skaliert_gefs_momisch_gewichtet
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: misch
+    scarcity_weight: 1.0
+    requires_weather: true
+    train_from: 2021-03-23
 
 lgbm:
   num_leaves: 63

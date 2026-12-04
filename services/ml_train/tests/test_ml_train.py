@@ -1668,3 +1668,29 @@ def test_compare_weights_peak_hours() -> None:
         d["q10"], d["q90"] = d["q50"] - 1, d["q50"] + 1
     assert compare(champ, chall, PromotionRule()).promote
     assert not compare(champ, chall, PromotionRule(spike_weight=0.5)).promote
+
+
+def test_merit_order_mix_centers_halfway(snap, cfg_v2) -> None:  # type: ignore[no-untyped-def]
+    """@relation(SWR-MLT-035, scope=function)"""
+    from ml_train.models import MO_MIX
+
+    cfg_v2.lgbm.n_estimators = 10
+    v = cfg_v2.variant("frei_gk_skaliert").model_copy(
+        update={"name": "frei_gk_momisch", "merit_order": "misch"}
+    )
+    fb = FeatureBuilder(snap, cfg_v2)
+    frame = fb.build([date(2022, 7, 1) + pd.Timedelta(days=i) for i in range(0, 420, 4)])
+    m = TwoStageModel(cfg_v2, v).fit(frame)
+    price = m.stage2["da_price_de_lu"]
+    assert price.center == MO_MIX and MO_MIX not in m.features()
+    test = fb.build([date(2023, 9, 1)])
+    s1 = {c: q.predict(test.X)["q50"].to_numpy() for c, q in m.stage1.items()}
+    X = m._with_stage1(test.X, s1)
+    ref = X[cfg_v2.stage2[0].center].to_numpy()
+    assert X[MO_MIX].to_numpy() == pytest.approx(0.5 * (X["mo_preis"].to_numpy() + ref))
+    # Prognose = Mischbezug + Baumausgabe x Niveau
+    raw = np.sort(
+        np.column_stack([b.predict(X[price.features]) for b in price.boosters.values()]), axis=1
+    )[:, 1]
+    expected = X[MO_MIX].to_numpy() + raw * X["gk_niveau"].to_numpy()
+    assert m.predict(test)["da_price_de_lu"]["q50"].to_numpy() == pytest.approx(expected, rel=1e-6)
