@@ -1,8 +1,8 @@
 # Donnerstag, 03.12.2026: Warum die Champion-Prognose um 260 EUR/MWh zu tief lag
 
-Einmalige Auswertung vom 02.12.2026 mit Nachtrag der Ist-Werte vom 04.12.2026, Auftrag in
-[job.yaml](job.yaml). Frage: Warum lagen wir
+Einmalige Auswertung vom 02.12.2026, Auftrag in [job.yaml](job.yaml). Frage: Warum lagen wir
 für morgen (Donnerstag, 03.12.2026) so sehr daneben, und gibt es Nachrichten, die das erklären?
+Am 04.12.2026 um die Ist-Werte des Liefertags ergänzt (Abschnitt [Nachtrag](#nachtrag-ist-werte)).
 
 ## Ergebnis in Kürze
 

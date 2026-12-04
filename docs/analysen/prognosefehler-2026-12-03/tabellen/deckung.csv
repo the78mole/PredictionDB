@@ -1,6 +1,5 @@
 kategorie,quelle,vortag_gw,liefertag_gw,differenz_gw
 Hydro pumped storage consumption,erzeugung,-1.3,-1.18,0.12
-Cross border electricity trading,erzeugung,-0.75,9.18,9.93
 Hydro Run-of-River,erzeugung,1.32,1.45,0.13
 Biomass,erzeugung,4.33,4.35,0.03
 Fossil brown coal / lignite,erzeugung,11.26,12.04,0.78
