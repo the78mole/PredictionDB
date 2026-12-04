@@ -187,6 +187,12 @@ RELATIONS:
 - TYPE: Parent
   VALUE: SWR-MLT-027
 - TYPE: Parent
+  VALUE: SWR-MLT-035
+- TYPE: Parent
+  VALUE: SWR-MLT-036
+- TYPE: Parent
+  VALUE: SWR-MLT-037
+- TYPE: Parent
   VALUE: SWR-MLT-030
 - TYPE: Parent
   VALUE: SWR-MLT-031
@@ -207,6 +213,8 @@ ORT: services/ml_train/src/ml_train/metrics.py
 RELATIONS:
 - TYPE: Parent
   VALUE: SWR-MLT-041
+- TYPE: Parent
+  VALUE: SWR-MLT-049
 - TYPE: Parent
   VALUE: SWR-MLT-042
 - TYPE: Parent
@@ -253,6 +261,8 @@ RELATIONS:
   VALUE: SWR-MLT-051
 - TYPE: Parent
   VALUE: SWR-MLT-052
+- TYPE: Parent
+  VALUE: SWR-MLT-054
 
 [ELEMENT]
 UID: SWA-MLT-DBSYNC

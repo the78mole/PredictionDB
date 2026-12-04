@@ -251,7 +251,12 @@ gantt
    wie bei konformaler Vorhersage für die endliche Stichprobe leicht nach außen gesetzt. Es
    braucht mindestens `calibration.min_rows` (200) Zeilen je Vorlauftag, sonst bleibt dieser
    Vorlauftag unverschoben.
-4. Das eigentliche **Testfenstermodell** wird auf allen Trainingszeilen trainiert und bekommt diese
+4. Mit `calibrate_residual_gw` (Variante, z. B. `[50, 58]`) folgt für den Preis eine zweite
+   Verschiebung je **Klasse der prognostizierten Residuallast** (unter 50, 50–58, ab 58 GW),
+   über alle Vorlauftage einer Klasse gerechnet und nach der je Vorlauftag. So wird das Band dort
+   breiter, wo der Preis steil auf die Residuallast reagiert, ohne die ruhigen Stunden zu
+   verbreitern. Klassen unter `min_rows` Zeilen bleiben ohne eigene Verschiebung.
+5. Das eigentliche **Testfenstermodell** wird auf allen Trainingszeilen trainiert und bekommt diese
    Verschiebungen. Der Median bleibt unverändert, MAE und RMSE ändern sich durch die
    Kalibrierung also nicht.
 
@@ -273,6 +278,9 @@ Alle Kennzahlen berechnet `metrics.score` aus den Spalten `actual` und `q50` (so
 | `pinball50` | MAE / 2 | Pinball nur über den Median, auch für Vergleichsverfahren ohne Quantile definiert |
 | `coverage80` | Anteil der Ist-Werte zwischen P10 und P90 | Soll 80 %; darunter ist das Band zu schmal |
 | `rank_corr_day` | Spearman-Rangkorrelation der Stunden je Liefertag, gemittelt | trifft die Prognose die Reihenfolge billiger und teurer Stunden? (`daily_rank_corr`, mindestens 12 Stunden je Tag) |
+| `n_spitze`, `mae_spitze`, `bias_spitze`, `pinball_spitze`, `pinball50_spitze` | wie oben, nur über die **Spitzenstunden**: Ist-Wert unter den obersten 10 % seines Ziels im selben Monat (Ortszeit, `metrics.peak_rows`) | Glättet das Modell Preisspitzen? Monatsweise, damit Spitzen in jedem Preisniveau zählen |
+| `ueber_p90_spitze` | Anteil der Spitzenstunden mit Ist-Wert über P90 | Reicht das obere Band in Knappheit weit genug? Am 03.12.2026 waren es 15 von 24 Stunden |
+| `tagesfehler_p95` | 95-%-Quantil von \|Mittel(P50 − Ist)\| je Ausgabe und Liefertag | große Tagesfehler wie am 03.12.2026 (−261 €/MWh), die im Stundenmittel untergehen |
 
 Der **Pinball-Verlust** eines Quantils q bestraft Unter- und Überschätzung ungleich:
 `max(q · (Ist − Prognose), (q − 1) · (Ist − Prognose))`. Liegt der Ist-Wert über P90, kostet das
@@ -501,8 +509,14 @@ Vergleich bekommt `recent_weight`, das davor eins weniger usw., mindestens 1. Ei
 darf also schlechter sein, wenn die übrigen das im Mittel mehr als ausgleichen. Die Gewinne je
 Ziel stehen trotzdem in der Ausgabe von `registry evaluate`.
 
+**Spitzenstunden** zählen mit `spike_weight` w zusätzlich: Je Ziel wird
+`(1 − w) · Verlust + w · Verlust der Spitzenstunden` verglichen (`pinball_spitze` bzw.
+`pinball50_spitze`, gleiche Jahresgewichtung). Ein Challenger, der im Normalbereich etwas besser
+ist, aber Preisspitzen glättet, gewinnt so nicht mehr allein über die vielen ruhigen Stunden.
+
 Vorgaben in beiden Konfigurationen: `min_gain: 0.0`, `recent_weight: 5`, keine Grenze je
-Gruppe. Mit `max_group_loss` (z. B. `0.05`) und `min_group_n` (Vorgabe 200) lässt sich die
+Gruppe; in `de_lu_v2` dazu `spike_weight: 0.25` (seit dem Prognosefehler vom 03.12.2026,
+[Analyse](analysen/prognosefehler-2026-12-03/README.md)). Mit `max_group_loss` (z. B. `0.05`) und `min_group_n` (Vorgabe 200) lässt sich die
 frühere Sperre gegen deutliche Verluste in einzelnen Gruppen wieder einschalten. Gibt es noch keinen Champion, wird jeder Challenger angenommen; fehlt einer
 der beiden Versionen `backtest.parquet`, wird keiner. `--force` übergeht die Regel und wird im
 Verlauf als „erzwungen“ vermerkt.

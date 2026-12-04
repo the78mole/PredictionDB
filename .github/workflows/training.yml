@@ -27,6 +27,12 @@ on:
       to:
         description: Ende des Snapshots (JJJJ-MM-TT, leer = übermorgen)
         default: ""
+      report:
+        description: >-
+          Bericht nach GHCR und Pages neu bauen (aus für Probeläufe einzelner Varianten, sonst
+          ersetzt der Lauf den Modellvergleich auf Pages)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -69,7 +75,7 @@ jobs:
       fit: ${{ steps.plan.outputs.fit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           save-cache: false
@@ -133,7 +139,7 @@ jobs:
         fold: ${{ fromJSON(needs.plan.outputs.folds) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           save-cache: false
@@ -175,7 +181,7 @@ jobs:
       artifact: backtest-${{ needs.snapshot.outputs.snapshot_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           save-cache: false
@@ -205,6 +211,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Bericht nach GHCR
+        if: inputs.report
         run: |
           uv run --no-sync ml-train --config "$CONFIG" registry --registry registry \
             push-report --backtest bt
@@ -235,7 +242,7 @@ jobs:
         variant: ${{ fromJSON(needs.plan.outputs.fit) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           save-cache: false
@@ -274,6 +281,7 @@ jobs:
   pages:
     name: Pages neu bauen
     needs: merge
+    if: inputs.report
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
