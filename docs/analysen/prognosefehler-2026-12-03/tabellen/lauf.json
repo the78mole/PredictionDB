@@ -1,9 +1,9 @@
 {
  "job": "prognosefehler-2026-12-03",
- "job_sha256": "c06d35e2b5ef14ea36f3397791ab99200bc52b3079509514105b163bfb0d489e",
- "git_commit": "658c1709faea73c518a136877925a430db4833b0",
- "gestartet": "2026-12-02T21:57:19+00:00",
- "beendet": "2026-12-02T21:57:26+00:00",
+ "job_sha256": "8c45885bf6d676dde44e206aaffaec0d2c8be46eefcf7053922b348d1e892654",
+ "git_commit": "7b8e0315cdae61177f257881189762cf1965cb3d",
+ "gestartet": "2026-12-04T00:39:48+00:00",
+ "beendet": "2026-12-04T00:39:55+00:00",
  "liefertag": "2026-12-03",
  "zeitraum_smard_historie": [
   "2021-01-01 00:00:00+01:00",
@@ -28,7 +28,8 @@
   "2026-11-29",
   "2026-11-30",
   "2026-12-01",
-  "2026-12-02"
+  "2026-12-02",
+  "2026-12-03"
  ],
  "modell": "de_lu_v2-wetter_frei_gk_skaliert_gefs-202611201747-eaf869",
  "modell_manifest": "sha256:8a2f1c1fb4eb669056361ff24bb7c27d49e9b28f0a6d9e95427446e78827a550",
@@ -46,68 +47,68 @@
  "abdeckung_nachbarn": {
   "DE-LU": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "AT": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "BE": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "CH": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "CZ": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "DK1": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "DK2": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "FR": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "IT-North": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "NL": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "NO2": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "PL": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   },
   "SE4": {
    "von": "2026-12-01 00:00:00+01:00",
-   "bis": "2026-12-03 23:00:00+01:00",
-   "stunden": 72
+   "bis": "2026-12-04 00:00:00+01:00",
+   "stunden": 73
   }
  },
  "zeitraum_gasregime": [
@@ -116,12 +117,19 @@
  ],
  "stunden_gasregime": 840,
  "stunden_liefertag_soll": 24,
+ "ist_luecken_liefertag": {
+  "wind_ist": 0,
+  "pv_ist": 0,
+  "last_ist": 0,
+  "residual_ist": 0
+ },
+ "erzeugung_luecken_liefertag": 0,
+ "erzeugung_luecken_je_reihe": {},
+ "stunden_handel_liefertag": 24,
  "nachrichten_sha256": "25c30ac93c28ce9f3e9fd122e5c3e7dff56111ceedb6b817ebe5cfa536c075a0",
  "nachrichten_werte": 11,
  "annahmen": [
-  "PV-Prognose der ÜNB für den Liefertag fehlte beim Lauf; ersatzweise PV des Modells (im Dezember tagsüber 1-9 GW, Tagesmittel unter 2 GW)",
-  "Residuallast als ÜNB-Day-Ahead-Prognose, weil der Preis am Vortag auf Prognosen entsteht und Ist-Werte für den Liefertag beim Lauf fehlten",
-  "Kontrafaktische Kurve: Median je 5-GW-Klasse seit 28.10., linear interpoliert, oberhalb der letzten Klasse mit mindestens 10 Stunden konstant",
-  "Ist-Wind des Liefertags fehlte beim Lauf; Windfehler dort gegen ÜNB-Prognose"
+  "Preiskurve und Kontrafaktik mit der ÜNB-Day-Ahead-Residuallast, weil der Preis am Vortag auf Prognosen entsteht; Ist-Werte nur im Nachtrag (ist_vergleich, deckung)",
+  "Kontrafaktische Kurve: Median je 5-GW-Klasse seit 28.10., linear interpoliert, oberhalb der letzten Klasse mit mindestens 10 Stunden konstant"
  ]
 }

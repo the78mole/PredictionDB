@@ -2,8 +2,9 @@
 
 * SMARD (Bundesnetzagentur | SMARD.de, CC BY 4.0): Stundenwerte Preis, Residuallast-, Last-,
   Wind- und PV-Prognose der ÜNB sowie Ist-Erzeugung Wind und PV.
-* Energy-Charts.info (Fraunhofer ISE, CC BY 4.0): ÜNB-Day-Ahead-Prognose Wind und Last für den
-  Liefertag (``/public_power_forecast``) und Day-Ahead-Preise der Nachbarzonen (``/price``,
+* Energy-Charts.info (Fraunhofer ISE, CC BY 4.0): Ist-Erzeugung je Energieträger
+  (``/public_power``), Handelssaldo je Land (``/cbet``), ÜNB-Day-Ahead-Prognose Wind und Last
+  für den Liefertag (``/public_power_forecast``) und Day-Ahead-Preise der Nachbarzonen (``/price``,
   Lizenz laut ``license_info``: CC BY 4.0 von Bundesnetzagentur | SMARD.de).
 * Eigene Champion-Prognose von GitHub Pages (CC BY 4.0, Format ``predictiondb.forecast.v1``).
 
@@ -13,7 +14,9 @@ Teile übernommen aus ``../samstagspreis-2026-11-07/daten.py``.
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -55,9 +58,11 @@ def _schreibe_json(datei: Path, text: str) -> None:
     """Prüft das JSON und ersetzt die Cache-Datei atomar (kein halber Stand nach Abbruch)."""
     json.loads(text)
     datei.parent.mkdir(parents=True, exist_ok=True)
-    tmp = datei.with_name(f".{datei.name}.tmp")
-    tmp.write_text(text)
-    tmp.replace(datei)
+    # eigener Temp-Name je Schreibvorgang, damit parallele Läufe sich nicht stören
+    fd, name = tempfile.mkstemp(dir=datei.parent, prefix=f".{datei.name}.", suffix=".tmp")
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    Path(name).replace(datei)
 
 
 def _lies_json(datei: Path) -> Any | None:
@@ -119,6 +124,33 @@ def ec_preis(zone: str, von: str, bis: str, cache: Path) -> tuple[pd.Series, str
         cache / "ec" / f"preis_{zone}_{von}_{bis}.json",
     )
     return _stundenmittel(d["unix_seconds"], d["price"]), str(d.get("license_info", ""))
+
+
+def ec_erzeugung(land: str, von: str, bis: str, cache: Path) -> pd.DataFrame:
+    """Ist-Nettoerzeugung je Energieträger (``/public_power``) in MW je Stunde."""
+    d = _ec_json(
+        "public_power",
+        {"country": land, "start": von, "end": bis},
+        cache / "ec" / f"public_power_{land}_{von}_{bis}.json",
+    )
+    return pd.DataFrame(
+        {
+            str(t["name"]): _stundenmittel(d["unix_seconds"], t["data"])
+            for t in d["production_types"]
+        }
+    )
+
+
+def ec_handel(land: str, von: str, bis: str, cache: Path) -> pd.DataFrame:
+    """Handelssaldo je Nachbarland (``/cbet``) in GW je Stunde, + = Import."""
+    d = _ec_json(
+        "cbet",
+        {"country": land, "start": von, "end": bis},
+        cache / "ec" / f"cbet_{land}_{von}_{bis}.json",
+    )
+    return pd.DataFrame(
+        {str(c["name"]): _stundenmittel(d["unix_seconds"], c["data"]) for c in d["countries"]}
+    )
 
 
 def ec_uenb_prognose(typ: str, von: str, bis: str, cache: Path) -> pd.Series:
