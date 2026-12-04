@@ -307,7 +307,9 @@ class Variant(BaseModel):
     #: Merit-Order-Basis für den Preis (braucht ``grenzkosten`` und ``stage1``): ``merkmal``
     #: gibt der Stufe 2 den Kurvenpreis bei der prognostizierten Residuallast als Merkmal,
     #: ``basis`` lernt zusätzlich nur die Abweichung davon (statt vom Vortagesmittel)
-    merit_order: Literal["aus", "merkmal", "basis"] = "aus"
+    #: ``misch`` lernt die Abweichung vom Mittel aus Kurvenpreis und bisherigem Bezug (``center``
+    #: des Preisziels, Vortagesmittel), damit ein falscher Modellwind den Bezug nur halb mitzieht
+    merit_order: Literal["aus", "merkmal", "basis", "misch"] = "aus"
     #: Gewicht knapper Stunden im Training der Stufe 2: ``1 + scarcity_weight`` je 10 GW
     #: Ist-Residuallast über :data:`SCARCITY_FROM_GW`, höchstens ``1 + 2·scarcity_weight``
     scarcity_weight: float = Field(default=0.0, ge=0.0)

@@ -217,7 +217,7 @@ die Lieferstunden ab 25 GW, das jüngste Jahr fünffach (der Knick wandert mit d
 Stufe 2 bekommt daraus bei der prognostizierten Residuallast `mo_preis` (Kurvenpreis), `mo_preis_ens`
 (Erwartungswert über die GEFS-Streuung der Residuallast; oberhalb des Knicks höher, weil die Kurve
 dort konvex ist) und `mo_preis_hoch` (Kurve beim P90 der Residuallast). Mit `merit_order: basis`
-ersetzt `mo_preis` das Tagesmittel als Bezug: gelernt wird `(Preis − mo_preis) / gk_niveau`, und die
+ersetzt `mo_preis` das Tagesmittel als Bezug: gelernt wird `(Preis − mo_preis) / gk_niveau`; mit `misch` ist der Bezug `mo_misch`, das Mittel aus Kurvenpreis und Tagesmittel, gelernt wird `(Preis − mo_misch) / gk_niveau`. Die
 Kurve trägt die Prognose auch dorthin, wo das Training kaum Stunden hatte. `scarcity_weight` w
 gewichtet Preiszeilen mit `1 + w · min(2, max(0, (R − 50 GW) / 10 GW))`, und
 `calibrate_residual_gw` verschiebt P10/P90 nach der Kalibrierung je Vorlauftag zusätzlich je
