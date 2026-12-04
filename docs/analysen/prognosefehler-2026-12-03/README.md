@@ -1,6 +1,7 @@
 # Donnerstag, 03.12.2026: Warum die Champion-Prognose um 260 EUR/MWh zu tief lag
 
-Einmalige Auswertung vom 02.12.2026, Auftrag in [job.yaml](job.yaml). Frage: Warum lagen wir
+Einmalige Auswertung vom 02.12.2026 mit Nachtrag der Ist-Werte vom 04.12.2026, Auftrag in
+[job.yaml](job.yaml). Frage: Warum lagen wir
 für morgen (Donnerstag, 03.12.2026) so sehr daneben, und gibt es Nachrichten, die das erklären?
 
 ## Ergebnis in Kürze
@@ -18,10 +19,10 @@ Zwei Ursachen erklären den Fehler, die zweite wiegt schwerer:
 1. **Unser Wind war doppelt so hoch wie der der Netzbetreiber.** Die ÜNB erwarten für Donnerstag
    im Mittel nur 4,6 GW Wind (onshore 3,5, offshore 1,0), am Nachmittag 1,8 GW. Unser Modell
    rechnete aus dem GFS-Lauf vom 01.12. mit 10,1 GW (nachmittags 6,7). Auch der GFS-Lauf vom
-   02.12. lag mit 7,9 GW noch deutlich darüber. Damit sah das Modell im Mittel 5,5 GW weniger
-   Residuallast (51,4 statt 56,9 GW). Mit dem ÜNB-Wind hätte schon die einfache Preiskurve der
-   letzten fünf Wochen **378** statt **325 EUR/MWh** ergeben. Der Windfehler kostet also rund
-   50 EUR/MWh.
+   02.12. lag mit 7,9 GW noch deutlich darüber. Damit sah das Modell im Mittel 6 GW weniger
+   Residuallast (51,4 statt 57,3 GW). Mit dem ÜNB-Wind hätte schon die einfache Preiskurve der
+   letzten fünf Wochen **386** statt **325 EUR/MWh** ergeben. Der Windfehler kostet also rund
+   60 EUR/MWh. Tatsächlich wehten dann sogar nur **3,6 GW**, nachmittags 1,2 GW.
 2. **Die Residuallast lag am Rand dessen, was das Modell je gesehen hat, und dort wird der Preis
    sehr steil.** Am Donnerstag liegen 17 Stunden über 55 GW und fünf über 65 GW, mit bis zu
    68,5 GW. Das ist mehr als jede Stunde in 2026 bisher (64,5 GW) und so viel wie in den
@@ -29,7 +30,7 @@ Zwei Ursachen erklären den Fehler, die zweite wiegt schwerer:
    65 GW. Oberhalb von etwa 58 GW springt der Preis von 350 auf 600 bis 940 EUR/MWh. Ein auf
    Bäumen und Quantilen aufgebautes Modell kann über das Gelernte nicht hinausgehen: unser P90
    reicht am Donnerstag nirgends über 475 EUR/MWh. Dieser Knick erklärt die übrigen rund
-   180 EUR/MWh.
+   170 EUR/MWh.
 
 **Die Nachrichten bestätigen das Bild:** eine Windflaute bei Frost über Nordwesteuropa. Bloomberg
 berichtet, dass der deutsche Wind „von mehr als 20 auf rund 2 Gigawatt“ fällt und die Spitzenlast
@@ -46,13 +47,21 @@ offenbar nicht.
 | Champion D+2 (P50, Ausgabe 01.12.) | 297,1 EUR/MWh |
 | Champion D+3 (P50, Ausgabe 30.11.) | 288,8 EUR/MWh |
 | Preiskurve seit 28.10. mit Modellwind | 325,2 EUR/MWh |
-| Preiskurve seit 28.10. mit ÜNB-Wind | 378,3 EUR/MWh |
-| Wind ÜNB-Prognose / Modell D+2 / Modell D+1 | 4,6 / 10,1 / 7,9 GW |
-| Residuallast ÜNB (Mittel / Maximum) | 56,9 / 68,5 GW |
+| Preiskurve seit 28.10. mit ÜNB-Wind | 386,3 EUR/MWh |
+| Wind Ist / ÜNB-Prognose / Modell D+2 / Modell D+1 | 3,6 / 4,6 / 10,1 / 7,9 GW |
+| Residuallast ÜNB-Prognose (Mittel / Maximum) | 57,3 / 68,5 GW |
+| Residuallast Ist (Mittel / Maximum) | 60,7 / 71,5 GW |
 
 Werte in [tabellen/zusammenfassung.csv](tabellen/zusammenfassung.csv),
 [tabellen/kontrafaktisch.csv](tabellen/kontrafaktisch.csv) und
 [tabellen/eingaenge.csv](tabellen/eingaenge.csv).
+
+**Nachtrag mit Ist-Werten (04.12.):** Der Tag kam noch knapper als von den ÜNB erwartet. Wind
+3,6 statt 4,6 GW, Ist-Residuallast 60,7 GW im Mittel und bis 71,5 GW. Gedeckt wurde das vor allem
+mit Erdgas (18,3 GW, +2,6 GW gegenüber Mittwoch, Spitze 20,0 GW) und mit Importen: Deutschland
+drehte von 0,75 GW Export am Mittwoch auf **9,2 GW Import** (Spitze 12,9 GW), davon 4,2 GW mehr aus
+Frankreich, 1,8 GW mehr aus der Schweiz und 1,3 GW mehr aus den Niederlanden. Details im
+Abschnitt [Nachtrag: Ist-Werte](#nachtrag-ist-werte).
 
 ![Stundenverlauf 03.12.: Ist, Prognose, Wind und Residuallast](grafiken/stunden_03_12.png)
 
@@ -68,7 +77,7 @@ flach ([tabellen/stunden_03_12.csv](tabellen/stunden_03_12.csv)).
 Beim Wind lag das Modell die ganze Nacht 4–5 GW über den ÜNB, am Nachmittag sogar 5–8 GW
 (Modell 8,6–10,8 GW, ÜNB 1,7–3,3 GW). Die Last selbst war nicht das Problem: Das Lastmodell
 erwartete 64,9 GW im Mittel, die ÜNB 63,4 GW. Die Ist-Last (Ziel des Lastmodells) liegt in den
-letzten 30 Tagen im Mittel 2,2 GW über der ÜNB-Lastprognose, beides passt also zusammen.
+letzten 30 Tagen im Mittel 2,3 GW über der ÜNB-Lastprognose, beides passt also zusammen.
 
 ## Preis je Residuallast
 
@@ -85,8 +94,8 @@ Antwort des Modells).
 |---|---:|---:|---:|---:|---:|---:|
 | 45–50 GW | 97 | 281 | 315 | 396 | 1 | 260 |
 | 50–55 GW | 81 | 313 | 334 | 424 | 1 | 290 |
-| 55–60 GW | 36 | 352 | 391 | 560 | 7 | 600 |
-| 60–65 GW | 14 | 467 | 491 | 644 | 5 | 779 |
+| 55–60 GW | 36 | 352 | 391 | 560 | 4 | 372 |
+| 60–65 GW | 14 | 467 | 491 | 644 | 8 | 685 |
 | 65–70 GW | 0 | – | – | – | 5 | 903 |
 
 EUR/MWh, aus [tabellen/preis_je_residuallast.csv](tabellen/preis_je_residuallast.csv).
@@ -131,6 +140,51 @@ die Flaute alle Windregionen der Nordsee und Ostsee trifft. Belgien lag 95 EUR/M
 günstigeren Zonen im Norden und Süden waren an ihren Grenzen ausgelastet (Abstände von 190 bis
 320 EUR/MWh).
 
+## Nachtrag: Ist-Werte
+
+![Wind und Deckung der Last am 03.12. (Ist)](grafiken/ist_wind_deckung.png)
+
+| Tagesmittel 03.12. | Ist | ÜNB-Prognose | Modell D+2 | Modell D+1 | MAE ÜNB | MAE Modell D+2 |
+|---|---:|---:|---:|---:|---:|---:|
+| Wind gesamt | 3,63 | 4,57 | 10,11 | 7,91 | 0,94 | 6,48 |
+| Wind 13–17 Uhr | 1,16 | 1,77 | 6,66 | 5,01 | 0,62 | 5,50 |
+| PV | 1,34 | 1,46 | 1,90 | 1,73 | 0,11 | 0,55 |
+| Last | 65,66 | 63,36 | 64,92 | 65,10 | 2,30 | 0,93 |
+| Residuallast | 60,68 | 57,33 | 52,91 | 55,46 | 3,35 | 7,77 |
+
+GW, MAE je Stunde, aus [tabellen/ist_vergleich.csv](tabellen/ist_vergleich.csv). Die
+Residuallast des Modells ist hier Modell-Last − Modell-Wind − Modell-PV.
+
+- **Wind:** Die ÜNB lagen mit 4,6 GW schon zu hoch, unser Modell mit 10,1 GW (D+2) bzw. 7,9 GW
+  (D+1) weit darüber. Der stündliche Fehler des Modells (6,5 GW) ist rund siebenmal so groß wie
+  der der ÜNB. Am Nachmittag, als der Preis bei 900 EUR/MWh lag, wehten nur 1,2 GW.
+- **Last:** Das Lastmodell traf mit 64,9 GW (D+2) die Ist-Last von 65,7 GW besser als die
+  ÜNB-Prognose (63,4 GW; deren Abstand zur Ist-Last liegt im Mittel bei rund 2,3 GW, siehe oben).
+  Die Last war also kein Grund für den Fehler.
+- **Deckung:** Gegenüber Mittwoch fehlten 18,7 GW Wind. Gedeckt wurde das mit Importen
+  (+9,9 GW), Erdgas (+2,6 GW), Pumpspeicher (+1,5 GW), Braun- und Steinkohle (+1,4 GW) und etwas
+  Öl und Speicherwasser ([tabellen/deckung.csv](tabellen/deckung.csv)). Kohle lief schon am
+  Mittwoch fast voll (Braunkohle 11,3, Steinkohle 6,1 GW), die zusätzliche Nachfrage ging also
+  an Gas und Ausland. Die größten Importzuwächse kamen aus Frankreich (+4,2 GW, von Export auf
+  2,2 GW Import), der Schweiz (+1,8 GW) und den Niederlanden (+1,3 GW), passend zu den niedrigeren
+  Preisen in FR und CH.
+
+| Handelssaldo (+ = Import) | Mi 02.12. | Do 03.12. | Δ |
+|---|---:|---:|---:|
+| Frankreich | −1,99 | 2,22 | +4,22 |
+| Schweiz | 0,06 | 1,86 | +1,79 |
+| Niederlande | 2,54 | 3,89 | +1,35 |
+| Norwegen | 0,68 | 1,32 | +0,65 |
+| Österreich | −2,20 | −1,56 | +0,64 |
+| Belgien | 0,26 | 0,86 | +0,59 |
+| Tschechien | −1,32 | −0,78 | +0,54 |
+| Polen | −0,97 | −0,64 | +0,33 |
+| Dänemark | 2,67 | 2,52 | −0,15 |
+| **Summe** | **−0,75** | **9,18** | **+9,93** |
+
+GW, Tagesmittel aus [tabellen/deckung.csv](tabellen/deckung.csv) (ohne Luxemburg und Schweden,
+Änderung dort unter 0,1 GW).
+
 ## Nachrichten
 
 Von Hand übernommen am 02.12.2026, je Aussage mit Quelle; die Zahlen mit Quelle je Wert stehen in
@@ -163,7 +217,8 @@ war also nicht der Treiber.
   letzte echte Prognose für den 03.12. ist deshalb die Ausgabe vom 01.12. (D+2, GFS 01.12. 00Z).
   Wind, PV und Last nehmen wir zusätzlich aus der Ausgabe vom 02.12. (D+1), weil diese Reihen
   dort noch Prognosen sind.
-- **Ist und ÜNB-Prognosen:** SMARD (Preis, Residuallast-, Last-, Wind-, PV-Prognose, Ist-Wind)
+- **Ist und ÜNB-Prognosen:** SMARD (Preis, Residuallast-, Last-, Wind-, PV-Prognose; Ist-Wind,
+  -PV, -Last und -Residuallast)
   und für den Liefertag die ÜNB-Day-Ahead-Prognose von Wind und Last über Energy-Charts
   (`/public_power_forecast`). Residuallast = Last − Wind − PV.
 - **Preiskurve:** Stundenpreis je 5-GW-Klasse der ÜNB-Residuallastprognose seit 28.10.2026.
@@ -171,20 +226,24 @@ war also nicht der Treiber.
   Modellwind und -PV (Last jeweils ÜNB).
 - **Nachbarn:** Day-Ahead-Preise je Gebotszone über Energy-Charts, Viertelstunden zu Stunden
   gemittelt.
+- **Nachtrag Ist-Werte:** Ist-Wind, -PV, -Last und -Residuallast (SMARD) gegen ÜNB-Prognose und
+  Modell D+2/D+1; Ist-Erzeugung je Energieträger (`/public_power`) und Handelssaldo je Land
+  (`/cbet`) von Energy-Charts, Tagesmittel Donnerstag gegen Mittwoch. Der Lauf bricht ab, wenn
+  eine Stunde des Liefertags fehlt.
 
 ## Grenzen
 
-- Ist-Wind und Ist-Last des 03.12. lagen beim Lauf noch nicht vor. Wir vergleichen deshalb mit
-  der ÜNB-Prognose, auf der auch die Auktion beruht. Die PV-Prognose der ÜNB für den 03.12.
-  fehlte ebenfalls; ersatzweise steht dort die PV des Modells (Tagesmittel 1,9 GW, siehe
-  [tabellen/lauf.json](tabellen/lauf.json)).
+- Preiskurve und kontrafaktische Rechnung nutzen bewusst die ÜNB-Prognose, weil die Auktion am
+  Vortag auf Prognosen beruht. Die Ist-Werte stehen nur im Nachtrag.
+- Die Erzeugung von Energy-Charts (`/public_power`) ist die öffentliche Nettoerzeugung. Industrie-
+  und Eigenerzeugung fehlen, deshalb bleibt in der Grafik eine Lücke von rund 5 GW zur Last.
 - Die Preiskurve ist eine einfache Median-Kurve, kein Modell. Über 62,5 GW (letzte Klasse mit
   mindestens 10 Stunden) bleibt sie konstant. Sie zeigt nur, wie viel schon die bekannte
   Residuallast erklärt hätte.
 - Das Champion-Modell haben wir nicht neu mit dem ÜNB-Wind gerechnet. Der Anteil des Windfehlers
-  (rund 50 EUR/MWh) stammt aus der Kurve, nicht aus dem Modell selbst.
-- Handelsflüsse und Kraftwerksverfügbarkeit (REMIT) sind nicht ausgewertet. Die Aussage zu
-  Engpässen stützt sich nur auf die Preisabstände.
+  (rund 60 EUR/MWh) stammt aus der Kurve, nicht aus dem Modell selbst.
+- Kraftwerksverfügbarkeit (REMIT) ist nicht ausgewertet. Die Aussage zu Engpässen stützt sich
+  auf Preisabstände und Handelssalden, nicht auf die Kuppelkapazitäten.
 - Gas- und CO2-Preise stehen nur aus den Nachrichten im Bericht, nicht als freie Tagesreihe.
 
 ## Was daraus folgen könnte
@@ -204,7 +263,8 @@ Nicht umgesetzt, zur Entscheidung:
 
 - Bundesnetzagentur | SMARD.de, CC BY 4.0 (Preise, Last, Erzeugung, Prognosen; auch die
   Nachbarpreise über Energy-Charts laut `license_info`).
-- Energy-Charts.info (Fraunhofer ISE), CC BY 4.0 (ÜNB-Day-Ahead-Prognose Wind und Last).
+- Energy-Charts.info (Fraunhofer ISE), CC BY 4.0 (ÜNB-Day-Ahead-Prognose Wind und Last,
+  Ist-Erzeugung je Energieträger, Handelssaldo je Land).
 - PredictionDB, tägliche Champion-Prognose auf GitHub Pages, CC BY 4.0.
 - Nachrichten: siehe Abschnitt „Nachrichten“, nur zitiert, keine Daten übernommen außer den
   dort genannten Einzelwerten.
