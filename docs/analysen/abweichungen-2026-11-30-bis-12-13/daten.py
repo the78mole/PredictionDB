@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -34,10 +35,12 @@ _CLIENT = httpx.Client(
 )
 
 
-def _get(url: str, params: dict[str, str] | None = None) -> httpx.Response:
+def _get(
+    url: str, params: dict[str, str] | None = None, headers: dict[str, str] | None = None
+) -> httpx.Response:
     for versuch in range(6):
         try:
-            r = _CLIENT.get(url, params=params)
+            r = _CLIENT.get(url, params=params, headers=headers)
         except httpx.TransportError:
             time.sleep(5 * (versuch + 1))
             continue
@@ -116,23 +119,28 @@ def ghcr_prognose(ausgabe: str, cache: Path) -> tuple[dict[str, Any], str]:
         raise ValueError(f"unerwartetes Ausgabedatum: {ausgabe!r}")
     ziel = cache / "ghcr" / f"{ausgabe}.json"
     meta = cache / "ghcr" / f"{ausgabe}.digest"
-    out: dict[str, Any] | None = _lies_json(ziel)
-    if out is not None and meta.exists():
-        return out, meta.read_text().strip()
+    # Cache nur verwenden, wenn der Inhalt zum gespeicherten Digest passt (Paar bleibt konsistent).
+    # Der Lauf hält bewusst den einmal geladenen Stand fest; lauf.json nennt die Digests.
+    if ziel.exists() and meta.exists():
+        roh = ziel.read_bytes()
+        digest = meta.read_text().strip()
+        if digest == "sha256:" + hashlib.sha256(roh).hexdigest():
+            return json.loads(roh), digest
     token = _get(f"{GHCR}/token", {"scope": f"repository:{GHCR_REPO}:pull"}).json()["token"]
     auth = {"Authorization": f"Bearer {token}"}
-    r = _CLIENT.get(
+    r = _get(
         f"{GHCR}/v2/{GHCR_REPO}/manifests/{ausgabe}",
         headers={**auth, "Accept": "application/vnd.oci.image.manifest.v1+json"},
     )
-    r.raise_for_status()
     schicht = next(
         s
         for s in r.json()["layers"]
         if s.get("annotations", {}).get("org.opencontainers.image.title") == f"{ausgabe}.json"
     )
-    b = _CLIENT.get(f"{GHCR}/v2/{GHCR_REPO}/blobs/{schicht['digest']}", headers=auth)
-    b.raise_for_status()
-    _schreibe_json(ziel, b.text)
+    b = _get(f"{GHCR}/v2/{GHCR_REPO}/blobs/{schicht['digest']}", headers=auth)
+    if "sha256:" + hashlib.sha256(b.content).hexdigest() != schicht["digest"]:
+        raise RuntimeError(f"{ausgabe}: Digest der JSON-Schicht passt nicht")
+    meta.parent.mkdir(parents=True, exist_ok=True)
     meta.write_text(str(schicht["digest"]))
-    return json.loads(b.text), str(schicht["digest"])
+    _schreibe_json(ziel, b.text)
+    return json.loads(b.content), str(schicht["digest"])

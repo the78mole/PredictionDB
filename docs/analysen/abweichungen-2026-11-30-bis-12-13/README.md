@@ -8,7 +8,7 @@ sondern auch bei den mittleren Tagespreisen?
 
 **Die zwei Wochen zerfallen in zwei Phasen mit Fehlern in entgegengesetzter Richtung.** Über
 alle 14 Tage liegt die Prognose D+2 im Tagesmittel nur 6 EUR/MWh zu tief, aber mit einem
-mittleren Tagesfehler von 57 EUR/MWh. Nur 61 % der Stunden lagen im P10–P90-Band (Soll 80 %).
+mittleren Tagesfehler von 57 EUR/MWh. Nur 61 % der Stunden lagen zwischen stündlichem P10 und P90 (Soll 80 %), Werte in [tabellen/zusammenfassung.csv](tabellen/zusammenfassung.csv).
 
 | Phase | Tage | Ist | Modell D+2 | Bias | MAE Tagesmittel | Residuallast Modell − Ist |
 |---|---:|---:|---:|---:|---:|---:|
@@ -30,11 +30,11 @@ Preise in EUR/MWh, Werte in [tabellen/phasen.csv](tabellen/phasen.csv).
    die Residuallast im Mittel fast stimmte.** Ursache ist vor allem das Grenzkostenniveau
    (`gk_niveau`), auf das der Champion den Preis skaliert: der Median des Preises in den
    Stunden hoher Residuallast der letzten 14 Tage. Die Knappheitsstunden vom 03. und 04.12.
-   (bis 937 EUR/MWh) landeten genau in diesem oberen Quartil und hoben das Niveau von 296 auf
+   (teuerste Stunde 936,9 EUR/MWh am 03.12. um 16 Uhr) landeten genau in diesem oberen Quartil und hoben das Niveau von 296 auf
    bis zu 372 EUR/MWh (+26 %). Der Markt fiel bei viel Wind aber sofort auf das
    November-Niveau zurück (146 bis 196 EUR/MWh bei 22 bis 37 GW Residuallast, wie Mitte
    November). **Rechnet man die Prognose auf das Niveau ohne die Stunden vom 03./04.12. um,
-   schrumpft der Fehler dieser fünf Tage von +44 auf +17 EUR/MWh.**
+   schrumpft der Fehler dieser fünf Tage von +44 auf +20 EUR/MWh.**
 3. **Die Last war nicht das Hauptproblem.** Das Lastmodell lag im Tagesmittel 2,0 GW daneben
    und damit besser als die ÜNB-Day-Ahead-Prognose (2,8 GW). In der Flaute unterschätzten
    beide die Last (Modell −2,2, ÜNB −3,7 GW), am Wochenende 12./13.12. lag das Modell 2 bis
@@ -61,8 +61,7 @@ Preise in EUR/MWh, Werte in [tabellen/phasen.csv](tabellen/phasen.csv).
 | Sa 12.12. | 188,2 | 248,6 | +60,4 | +56,3 | 5 | +2,1 | 24,0 / 21,4 / 21,5 | +4,7 |
 | So 13.12. | 146,2 | 172,8 | +26,6 | +79,9 | 24 | +2,5 | 30,9 / 31,1 / 35,8 | −2,6 |
 
-Preise in EUR/MWh, Last, Wind und Residuallast (RL) in GW, Tagesmittel. „Std. im Band“: Stunden
-mit Ist-Preis zwischen P10 und P90 (von 24). Alle Spalten in
+Preise in EUR/MWh, Last, Wind und Residuallast (RL) in GW, Tagesmittel. „Std. im Band“: Stunden mit Ist-Preis zwischen P10 und P90 (von 24). P10 und P90 in der Grafik sind Mittel der stündlichen Quantile, kein Quantil des Tagesmittels. Alle Spalten in
 [tabellen/tageswerte.csv](tabellen/tageswerte.csv). Bis 03.12. war `gk_skaliert_gefs`
 (`…-eaf869`) Champion, ab der Ausgabe vom 04.12. `momisch_gewichtet` (`…-805e0a`), also ab
 Liefertag 06.12. für D+2.
@@ -95,25 +94,23 @@ Der Champion teilt den Preis durch `gk_niveau` und lernt nur das Verhältnis daz
 Niveau, steigt die ganze Prognose mit. Nachgerechnet wie im Modell (14 Tage, Median des
 Preises in den Stunden mit Residuallast im oberen Quartil):
 
-| Liefertag | Ausgabe | gk_niveau | ohne 03./04.12. | D+2 | umskaliert | Ist |
-|---|---|---:|---:|---:|---:|---:|
-| 05.12. | 03.12. | 296,9 | 296,9 | 292,4 | 292,4 | 272,4 |
-| 06.12. | 04.12. | 318,1 | 300,2 | 229,7 | 216,8 | 259,2 |
-| 07.12. | 05.12. | 353,9 | 304,5 | 296,1 | 254,7 | 352,6 |
-| 08.12. | 06.12. | 346,7 | 302,7 | 292,5 | 255,4 | 262,7 |
-| 09.12. | 07.12. | 346,7 | 305,1 | 231,6 | 203,8 | 195,8 |
-| 10.12. | 08.12. | 372,5 | 323,0 | 238,8 | 207,1 | 181,1 |
-| 11.12. | 09.12. | 372,5 | 328,6 | 217,2 | 191,6 | 176,6 |
-| 12.12. | 10.12. | 372,5 | 328,6 | 248,6 | 219,4 | 188,2 |
-| 13.12. | 11.12. | 363,4 | 318,2 | 172,8 | 151,3 | 146,2 |
+| Liefertag | Ausgabe | gk_niveau | ohne 03./04.12. | Std. 03./04. / oberes Quartil | D+2 | umskaliert | Ist |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 05.12. | 03.12. | 304,5 | 302,4 | 7 / 78 | 292,4 | 290,4 | 272,4 |
+| 06.12. | 04.12. | 329,6 | 307,7 | 28 / 78 | 229,7 | 214,4 | 259,2 |
+| 07.12. | 05.12. | 350,8 | 305,1 | 37 / 81 | 296,1 | 257,5 | 352,6 |
+| 08.12. | 06.12. | 346,7 | 304,4 | 36 / 84 | 292,5 | 256,8 | 262,7 |
+| 09.12. | 07.12. | 359,2 | 320,6 | 34 / 84 | 231,6 | 206,7 | 195,8 |
+| 10.12. | 08.12. | 372,5 | 325,5 | 34 / 84 | 238,8 | 208,7 | 181,1 |
+| 11.12. | 09.12. | 372,5 | 331,9 | 34 / 84 | 217,2 | 193,6 | 176,7 |
+| 12.12. | 10.12. | 372,5 | 331,9 | 34 / 84 | 248,6 | 221,6 | 188,2 |
+| 13.12. | 11.12. | 354,3 | 325,5 | 34 / 84 | 172,8 | 158,7 | 146,2 |
 
-Werte in [tabellen/grenzkosten.csv](tabellen/grenzkosten.csv). Die 34 bis 37 Stunden vom
-03./04.12. machen fast die Hälfte der 78 bis 84 Stunden im oberen Quartil aus. Ein einzelnes
+Werte in [tabellen/grenzkosten.csv](tabellen/grenzkosten.csv). Ab der Ausgabe vom 05.12. machen die 34 bis 37 Stunden vom 03./04.12. fast die Hälfte der 81 bis 84 Stunden im oberen Quartil aus. Die Gegenrechnung behält die Quartilschwelle des vollen Fensters und nimmt nur diese Stunden heraus. Ein einzelnes
 Knappheitsereignis verschiebt damit für zwei Wochen das Bezugsniveau. Das ist das Gegenstück zum
 Befund vom 29.10. ([preisabweichung-2026-10-29](../preisabweichung-2026-10-29/README.md)): Damals
 fehlte ein Niveauanstieg, jetzt hält das Niveau einen Anstieg fest, der kein Brennstoffeffekt
-war, sondern Knappheit. Am 06. und 07.12. half der Anstieg zufällig (ohne ihn wäre der 07.12.
-um −98 statt −57 EUR/MWh daneben gewesen), danach schadete er.
+war, sondern Knappheit. Am 06. und 07.12. half der Anstieg zufällig (ohne ihn wäre der 07.12. um −95 statt −57 EUR/MWh daneben gewesen), danach schadete er.
 
 ![Grenzkostenniveau und Fehler mit und ohne die Knappheitsstunden](grafiken/grenzkosten.png)
 
@@ -122,15 +119,14 @@ um −98 statt −57 EUR/MWh daneben gewesen), danach schadete er.
 Grobe Zerlegung je Tag in [tabellen/zerlegung.csv](tabellen/zerlegung.csv):
 
 - **Residuallastanteil** = Steigung × Residuallastfehler. Die Steigung kommt aus den
-  Tagesmitteln seit 01.11. ohne 03./04.12.: 3,9 EUR/MWh je GW
-  ([tabellen/preis_je_residuallast.csv](tabellen/preis_je_residuallast.csv)).
+  Tagesmitteln seit 01.11. ohne 03./04.12. (40 Tage): 3,9 EUR/MWh je GW ([tabellen/preis_je_residuallast.csv](tabellen/preis_je_residuallast.csv), [tabellen/zusammenfassung.csv](tabellen/zusammenfassung.csv)).
 - **Niveauanteil** = P50 − P50 × gk_ohne / gk.
 - **Rest** = alles andere.
 
 | Phase | Bias | Residuallast | Niveau | Rest |
 |---|---:|---:|---:|---:|
 | Flaute 30.11.–08.12. | −33,5 | −24,5 | +10,2 | −19,2 |
-| windig 09.12.–13.12. | +44,2 | +6,0 | +27,2 | +11,0 |
+| windig 09.12.–13.12. | +44,2 | +6,0 | +24,0 | +14,2 |
 
 In der Flaute erklärt die Residuallast den größten Teil, der Rest stammt fast ganz vom 03.12.
 (−230) und 04./07.12. (−67/−70): Dort ist der Preis viel steiler als die lineare Steigung. Am
@@ -163,8 +159,7 @@ Vorschläge, nicht umgesetzt:
 - **Ist und ÜNB:** SMARD-Stundenwerte (Preis DE-LU, Last, Wind on/offshore, PV,
   Residuallast und die Day-Ahead-Prognosen der ÜNB). Residuallast hier immer
   Last − Wind − PV.
-- **Grenzkostenniveau:** wie `ml_train` (`dataset._grenzkosten`), Fenster 14 Tage bis
-  Ausgabetag 00 Uhr Ortszeit, SMARD-Ist-Residuallast 4359.
+- **Grenzkostenniveau:** wie `ml_train` (`dataset._grenzkosten`), Fenster 14 Tage bis 11 UTC am Ausgabetag (Ausgabe 13 UTC minus 2 h Verzug der Ist-Werte, wie `dataset._known_until`), SMARD-Ist-Residuallast 4359.
 
 ## Grenzen
 

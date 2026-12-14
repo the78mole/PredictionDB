@@ -38,6 +38,8 @@ GK_FENSTER_TAGE = 14
 GK_QUANTIL = 0.75
 GK_MIN_STUNDEN = 6
 KNAPP_TAGE = ["2026-12-03", "2026-12-04"]
+AUSGABE_UTC_H = 13  # Ausgabezeit der täglichen Prognose
+VERZUG_H = 2  # config/ml/de_lu_v2.yaml issue.actual_delay_h
 PHASE_WECHSEL = "2026-12-09"
 ZIELE = {
     "preis": "da_price_de_lu",
@@ -68,13 +70,25 @@ def modell_tag(d: dict[str, Any], tag: pd.Timestamp) -> pd.DataFrame:
     return m[m.index.date == tag.date()]
 
 
-def gk_niveau(h: pd.DataFrame, ende: pd.Timestamp, ohne: list[str] | None = None) -> float:
+def gk_niveau(h: pd.DataFrame, ende: pd.Timestamp) -> dict[str, float]:
+    """``gk_niveau`` wie ml_train und Gegenrechnung ohne die Knappheitsstunden.
+
+    Die Schwelle (oberes Quartil) bleibt in der Gegenrechnung die des vollen Fensters; es
+    fallen nur die Stunden der Knappheitstage heraus, die darüber liegen.
+    """
     x = h[(h.index >= ende - pd.Timedelta(days=GK_FENSTER_TAGE)) & (h.index < ende)]
     x = x[["preis", "residuallast"]].dropna()
-    if ohne:
-        x = x[~np.isin(x.index.date, [pd.Timestamp(t).date() for t in ohne])]
     hoch = x[x.residuallast >= x.residuallast.quantile(GK_QUANTIL)]
-    return float(hoch.preis.median()) if len(hoch) >= GK_MIN_STUNDEN else float("nan")
+    knapp = np.isin(hoch.index.date, [pd.Timestamp(t).date() for t in KNAPP_TAGE])
+    rest = hoch[~knapp]
+    return {
+        "gk_niveau": float(hoch.preis.median()) if len(hoch) >= GK_MIN_STUNDEN else np.nan,
+        "gk_niveau_ohne_03_04": float(rest.preis.median())
+        if len(rest) >= GK_MIN_STUNDEN
+        else np.nan,
+        "stunden_oberes_quartil": len(hoch),
+        "davon_03_04": int(knapp.sum()),
+    }
 
 
 def main() -> None:
@@ -190,8 +204,11 @@ def main() -> None:
     # ---- Grenzkostenniveau --------------------------------------------------------------
     gz = []
     for x in tage:
-        a = x - pd.Timedelta(days=2)  # Ausgabe D+2, Fensterende am Ausgabetag 00 Uhr
-        g, g0 = gk_niveau(gw, a), gk_niveau(gw, a, KNAPP_TAGE)
+        a = x - pd.Timedelta(days=2)  # Ausgabe D+2
+        # Ausgabe 13 UTC, Ist-Residuallast bekannt bis Ausgabe - actual_delay_h (wie _known_until)
+        ende = pd.Timestamp(a.date(), tz="UTC") + pd.Timedelta(hours=AUSGABE_UTC_H - VERZUG_H)
+        n = gk_niveau(gw, ende.tz_convert(TZ))
+        g, g0 = n["gk_niveau"], n["gk_niveau_ohne_03_04"]
         p50 = tw.loc[x.strftime("%Y-%m-%d"), "preis_d2"]
         gz.append(
             {
@@ -202,6 +219,9 @@ def main() -> None:
                 "preis_d2": p50,
                 "preis_d2_umskaliert": p50 * g0 / g,
                 "preis_ist": tw.loc[x.strftime("%Y-%m-%d"), "preis_ist"],
+                "fensterende_utc": ende.strftime("%Y-%m-%dT%H:%MZ"),
+                "stunden_oberes_quartil": n["stunden_oberes_quartil"],
+                "davon_03_04": n["davon_03_04"],
             }
         )
     gk = pd.DataFrame(gz).set_index("tag")
@@ -291,6 +311,29 @@ def main() -> None:
     wk["faktor_uenb"] = wk.uenb / wk.ist
     wk.round(2).to_csv(TAB / "wind_klassen.csv")
 
+    # ---- Zusammenfassung der im README genannten Einzelwerte ----------------------------
+    ist_h = gw.preis.reindex(st[st.vorlauf == 2].index)
+    m2 = st[st.vorlauf == 2]
+    spitze = gw.preis[(gw.index >= tage[0]) & (gw.index < tage[-1] + pd.Timedelta(days=1))]
+    zf = {
+        "bias_tagesmittel_d2": tw.fehler_preis_d2.mean(),
+        "mae_tagesmittel_d2": tw.fehler_preis_d2.abs().mean(),
+        "anteil_stunden_im_band_d2": float(((ist_h >= m2.p10) & (ist_h <= m2.p90)).mean()),
+        "hoechster_stundenpreis": float(spitze.max()),
+        "hoechster_stundenpreis_zeit": str(spitze.idxmax()),
+        "mae_last_tagesmittel_d2_gw": tw.fehler_last_d2.abs().mean(),
+        "mae_last_tagesmittel_uenb_gw": tw.fehler_last_uenb.abs().mean(),
+        "mae_wind_tagesmittel_d2_gw": tw.fehler_wind_d2.abs().mean(),
+        "mae_wind_tagesmittel_uenb_gw": tw.fehler_wind_uenb.abs().mean(),
+        "steigung_preis_je_gw": float(steigung),
+        "achse_preis": float(achse),
+        "tage_regression": len(r_ohne),
+        "gk_niveau_min": gk.gk_niveau.min(),
+        "gk_niveau_max": gk.gk_niveau.max(),
+        "wind_klassen_stunden": int(wk.stunden.sum()),
+    }
+    pd.Series(zf, name="wert").rename_axis("kennzahl").to_csv(TAB / "zusammenfassung.csv")
+
     # ---- Grafiken -----------------------------------------------------------------------
     plt.rcParams.update(
         {
@@ -313,7 +356,7 @@ def main() -> None:
         color=FARBE["modell"],
         alpha=0.15,
         lw=0,
-        label="Modell P10-P90 (Tagesmittel)",
+        label="Mittel der stündlichen P10/P90 (kein Tagesquantil)",
     )
     a1.plot(
         xt, tw.preis_d2, color=FARBE["modell"], lw=2, marker="o", ms=4, label="Modell D+2 (P50)"
@@ -439,10 +482,11 @@ def main() -> None:
         "regression_achse": round(float(achse), 2),
         "annahmen": [
             "Echte Preisprognose für Tag X ist die Ausgabe X-2 (X-1 enthält das Auktionsergebnis)",
-            "gk_niveau nachgerechnet mit SMARD-Ist-Residuallast 4359, Fensterende Ausgabetag "
-            "00 Uhr Ortszeit; das Modell nutzt den zum Ausgabezeitpunkt bekannten Stand "
-            "(kann um Stunden "
-            "abweichen)",
+            "Band P10-P90 im Tagesmittel = Mittel der stündlichen Quantile, kein Quantil des "
+            "Tagesmittels; Trefferquote je Stunde",
+            "gk_niveau nachgerechnet mit SMARD-Ist-Residuallast 4359, Fensterende 11 UTC am "
+            "Ausgabetag (Ausgabe 13 UTC - actual_delay_h 2 h, wie dataset._known_until); "
+            "Gegenrechnung mit unveränderter Quartilschwelle, nur Stunden vom 03./04.12. entfernt",
             "Umskalierung P50 x gk_ohne/gk ist eine Näherung: das Modell sieht gk_niveau auch als "
             "Merkmal (14/28/56 Tage) und im Mischbezug; kein Neulauf des Modells",
             "Residuallastanteil mit linearer Steigung der Tagesmittel seit 01.11. ohne 03./04.12.; "

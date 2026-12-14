@@ -27,12 +27,14 @@ method:
   zerlegung: Preisfehler je Tag = Residuallastanteil (Steigung x Residuallastfehler)
     + Niveauanteil (Grenzkostenniveau, siehe unten) + Rest
   grenzkosten: gk_niveau wie ml_train (dataset._grenzkosten, Fenster 14 Tage, Median des Preises
-    in Stunden mit Residuallast im oberen Quartil), Ende des Fensters am Ausgabetag 00 Uhr Ortszeit;
-    Gegenrechnung ohne die Stunden vom 03. und 04.12. und P50 x gk_ohne / gk
+    in Stunden mit Residuallast im oberen Quartil), Fensterende wie dataset._known_until
+    (Ausgabe 13 UTC - actual_delay_h 2 h); Gegenrechnung mit derselben Quartilschwelle ohne die
+    Stunden vom 03. und 04.12., dann P50 x gk_ohne / gk
   wind_klassen: Modellwind D+2 gegen Ist und ÜNB je Stunde, Klassen nach Ist-Wind
     [0, 5, 10, 20, 30, 60] GW
   metrics: [tagesmittel, mae, bias, abdeckung_p10_p90]
+  group_by: [liefertag, phase, wind_klasse]
 outputs:
-  tables: [tageswerte, phasen, zerlegung, grenzkosten, wind_klassen, preis_je_residuallast]
+  tables: [zusammenfassung, tageswerte, phasen, zerlegung, grenzkosten, wind_klassen, preis_je_residuallast]
   figures: [tageswerte, wind_klassen, grenzkosten]
 schedule: once
