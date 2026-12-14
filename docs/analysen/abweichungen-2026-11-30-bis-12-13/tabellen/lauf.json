@@ -1,9 +1,9 @@
 {
  "job": "abweichungen-2026-11-30-bis-12-13",
- "job_sha256": "66e1c33c328e3b48d88a13ea175d96885dcbacb9bfe511c66f525fc7f0f57237",
- "git_commit": "9ae66f1a24ea19f7706dc05cc04c81fe80c1829d",
- "gestartet": "2026-12-14T18:34:41+00:00",
- "beendet": "2026-12-14T18:34:46+00:00",
+ "job_sha256": "37bbba834285f2780fb54da72dba28fefd27a94cbc2c7e57e5179f1287a6b556",
+ "git_commit": "f9f4c27721e25ca9b84c09369829e46bd623fac4",
+ "gestartet": "2026-12-14T18:42:53+00:00",
+ "beendet": "2026-12-14T18:42:57+00:00",
  "liefertage": [
   "2026-11-30",
   "2026-12-13"
@@ -57,7 +57,8 @@
  "regression_achse": 84.9,
  "annahmen": [
   "Echte Preisprognose für Tag X ist die Ausgabe X-2 (X-1 enthält das Auktionsergebnis)",
-  "gk_niveau nachgerechnet mit SMARD-Ist-Residuallast 4359, Fensterende Ausgabetag 00 Uhr Ortszeit; das Modell nutzt den zum Ausgabezeitpunkt bekannten Stand (kann um Stunden abweichen)",
+  "Band P10-P90 im Tagesmittel = Mittel der stündlichen Quantile, kein Quantil des Tagesmittels; Trefferquote je Stunde",
+  "gk_niveau nachgerechnet mit SMARD-Ist-Residuallast 4359, Fensterende 11 UTC am Ausgabetag (Ausgabe 13 UTC - actual_delay_h 2 h, wie dataset._known_until); Gegenrechnung mit unveränderter Quartilschwelle, nur Stunden vom 03./04.12. entfernt",
   "Umskalierung P50 x gk_ohne/gk ist eine Näherung: das Modell sieht gk_niveau auch als Merkmal (14/28/56 Tage) und im Mischbezug; kein Neulauf des Modells",
   "Residuallastanteil mit linearer Steigung der Tagesmittel seit 01.11. ohne 03./04.12.; oberhalb ~55 GW ist der Preis steiler, dort unterschätzt der Anteil"
  ]

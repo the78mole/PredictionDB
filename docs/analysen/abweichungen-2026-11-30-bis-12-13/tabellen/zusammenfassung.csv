@@ -1,0 +1,16 @@
+kennzahl,wert
+bias_tagesmittel_d2,-5.730416666666658
+mae_tagesmittel_d2,57.39875595238097
+anteil_stunden_im_band_d2,0.6101190476190477
+hoechster_stundenpreis,936.87
+hoechster_stundenpreis_zeit,2026-12-03 16:00:00+01:00
+mae_last_tagesmittel_d2_gw,1.9636044702380973
+mae_last_tagesmittel_uenb_gw,2.8406165773809513
+mae_wind_tagesmittel_d2_gw,3.139863252976191
+mae_wind_tagesmittel_uenb_gw,1.4721834821428552
+steigung_preis_je_gw,3.8928299165822797
+achse_preis,84.89851475655855
+tage_regression,40
+gk_niveau_min,294.925
+gk_niveau_max,372.49
+wind_klassen_stunden,456
