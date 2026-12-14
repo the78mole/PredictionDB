@@ -1,0 +1,38 @@
+# Auftrag nach docs/ARCHITEKTUR.md 7.9; ausgeführt von auswertung.py im selben Ordner
+id: abweichungen-2026-11-30-bis-12-13
+title: Last- und Preisabweichungen der Champion-Prognose vom 30.11. bis 13.12.2026
+question: >
+  Analysiere bitte mal, woher die starken Last- und Preisprognoseabweichungen der letzten
+  14 Tage her kamen. Nachtrag: Es geht nicht nur um die Spitzen, sondern auch um die starken
+  Abweichungen der mittleren Tagespreise.
+requested_by: Maulwurf
+kind: custom
+inputs:
+  liefertage: {von: 2026-11-30, bis: 2026-12-13}
+  vorlauf_tage: [2, 3]               # Ausgabe X-2 ist die letzte echte Preisprognose für Tag X
+  wind_klassen_ab: 2026-11-25        # Wind je Ist-Klasse: alle Liefertage mit Ausgabe D+2
+  prognose:                          # eigene tägliche Champion-Prognose, CC BY 4.0
+    quelle: ghcr.io/the78mole/predictiondb-forecasts/de_lu   # Tag JJJJ-MM-TT je Ausgabe
+  smard:                             # CC BY 4.0, Bundesnetzagentur | SMARD.de, Stundenwerte
+    reihen: {preis: 4169/DE-LU, last: 410/DE, wind_onshore: 4067/DE, wind_offshore: 1225/DE,
+             pv: 4068/DE, residuallast: 4359/DE, last_prognose: 411/DE,
+             wind_onshore_prognose: 123/DE, wind_offshore_prognose: 3791/DE, pv_prognose: 125/DE}
+    ab: 2026-10-01                   # 14 Tage Vorlauf für das Grenzkostenniveau
+method:
+  tageswerte: Tagesmittel Ist gegen P50 der Ausgabe D+2 (und D+3) für Preis, Last, Wind, PV und
+    Residuallast (Last - Wind - PV); ÜNB-Day-Ahead-Prognose als Vergleich; Treffer im P10-P90-Band
+  phasen: Mittel je Phase, getrennt am Wetterwechsel (Flaute bis 08.12., windig ab 09.12.)
+  preis_je_residuallast: Tagesmittel Preis gegen Ist-Residuallast seit 01.11. (lineare Regression,
+    ohne 03./04.12.), damit der Preisanteil eines Residuallastfehlers abgeschätzt wird
+  zerlegung: Preisfehler je Tag = Residuallastanteil (Steigung x Residuallastfehler)
+    + Niveauanteil (Grenzkostenniveau, siehe unten) + Rest
+  grenzkosten: gk_niveau wie ml_train (dataset._grenzkosten, Fenster 14 Tage, Median des Preises
+    in Stunden mit Residuallast im oberen Quartil), Ende des Fensters am Ausgabetag 00 Uhr Ortszeit;
+    Gegenrechnung ohne die Stunden vom 03. und 04.12. und P50 x gk_ohne / gk
+  wind_klassen: Modellwind D+2 gegen Ist und ÜNB je Stunde, Klassen nach Ist-Wind
+    [0, 5, 10, 20, 30, 60] GW
+  metrics: [tagesmittel, mae, bias, abdeckung_p10_p90]
+outputs:
+  tables: [tageswerte, phasen, zerlegung, grenzkosten, wind_klassen, preis_je_residuallast]
+  figures: [tageswerte, wind_klassen, grenzkosten]
+schedule: once
