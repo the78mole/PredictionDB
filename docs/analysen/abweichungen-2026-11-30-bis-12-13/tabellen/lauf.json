@@ -1,9 +1,9 @@
 {
  "job": "abweichungen-2026-11-30-bis-12-13",
  "job_sha256": "66e1c33c328e3b48d88a13ea175d96885dcbacb9bfe511c66f525fc7f0f57237",
- "git_commit": "770075db6c20f44bea770241d25a50594dbdad4a",
- "gestartet": "2026-12-14T18:32:23+00:00",
- "beendet": "2026-12-14T18:32:49+00:00",
+ "git_commit": "9ae66f1a24ea19f7706dc05cc04c81fe80c1829d",
+ "gestartet": "2026-12-14T18:34:41+00:00",
+ "beendet": "2026-12-14T18:34:46+00:00",
  "liefertage": [
   "2026-11-30",
   "2026-12-13"
