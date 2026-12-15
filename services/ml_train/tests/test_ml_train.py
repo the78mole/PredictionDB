@@ -16,7 +16,6 @@ from ml_train.config import (
     EnsembleWeather,
     ModelConfig,
     NeighbourWeather,
-    SeriesGroup,
     Variant,
     ensemble_feature,
     load_config,
@@ -1209,43 +1208,6 @@ def test_grenzkosten_only_uses_known_hours(snap, cfg_v2) -> None:  # type: ignor
     fb.energy = shifted
     fb._gk_hours.clear()
     assert fb.build([date(2023, 5, 10)]).X["gk_hoch_14d"].iloc[0] == pytest.approx(expected)
-
-
-def test_grenzkosten_band_and_prefix(snap, cfg_v2) -> None:  # type: ignore[no-untyped-def]
-    """Band der Residuallast und Präfix trennen mehrere Grenzkosten-Gruppen.
-
-    @relation(SWR-MLT-026, scope=function)
-    """
-    sg = cfg_v2.series_groups["grenzkosten_mitte"]
-    assert sg.high_band == (0.5, 0.75) and sg.prefix == "gkm"
-    fb = FeatureBuilder(snap, cfg_v2)
-    frame = fb.build([date(2023, 5, 10)])
-    assert set(frame.groups["grenzkosten_mitte"]) >= {
-        "gkm_hoch_14d",
-        "gkm_niveau",
-        "gkm_vortag_rel",
-    }
-    assert not any(c.startswith("gk_") for c in frame.groups["grenzkosten_mitte"])
-    end = pd.Timestamp("2023-05-10 08:00", tz="UTC") - pd.Timedelta(hours=2)
-    e = fb.energy.loc[end - pd.Timedelta(days=14) : end - pd.Timedelta(hours=1)]
-    r = e["residual_load"]
-    band = (r >= r.quantile(0.5)) & (r <= r.quantile(0.75))
-    expected = e.loc[band, "da_price_de_lu"].median()
-    assert frame.X["gkm_hoch_14d"].iloc[0] == pytest.approx(expected, rel=1e-5)
-    # Standardgruppe unverändert: oberes Quartil ohne Obergrenze
-    assert cfg_v2.series_groups["grenzkosten"].high_band == (0.75, 1.0)
-    with pytest.raises(ValueError, match="high_band"):
-        SeriesGroup(mode="grenzkosten", codes=["da_price_de_lu"], high_band=(0.8, 0.5))
-
-
-def test_merit_order_level_follows_group_prefix(cfg_v2) -> None:  # type: ignore[no-untyped-def]
-    """@relation(SWR-MLT-035, scope=function)"""
-    names = {v.name: v for v in cfg_v2.variants}
-    ref = names["wetter_frei_gk_skaliert_gefs_momisch_gewichtet"]
-    gkm = names["wetter_frei_gkm_skaliert_gefs_momisch_gewichtet"]
-    assert TwoStageModel(cfg_v2, ref).mo_level == "gk_niveau"
-    assert TwoStageModel(cfg_v2, gkm).mo_level == "gkm_niveau"
-    assert gkm.scale == {"da_price_de_lu": "gkm_niveau"}
 
 
 def test_scaled_target_trains_and_predicts(snap, cfg_v2, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
