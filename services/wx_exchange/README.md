@@ -287,8 +287,8 @@ icon-eu.yml (03:40, 09:40, 15:40, 21:40 UTC)
 - **Felder:** `U_10M`, `V_10M`, `VMAX_10M`, Wind U/V auf den Modellflächen 72 (≈ 94 m) und 71
   (≈ 164 m über Grund), `T_2M`, `ASWDIR_S`, `ASWDIFD_S` (Mittel seit Laufbeginn, wie beim DWD),
   `CLCT`, `H_SNOW`. Schritte: was der DWD liefert, mindestens stündlich bis 78 h und 3-stündlich
-  bis 120 h (Wind 10 m und Strahlung stündlich bis 120 h).
-- **Vollständigkeit:** Fehlen Pflichtschritte, bleibt der Lauf ausstehend und kommt beim nächsten
+  bis 120 h; Wind 10 m, Böen und Strahlung stündlich bis 120 h.
+- **Vollständigkeit:** Fehlen Pflichtschritte auf dem Server oder scheitert ein Download bzw. das Dekodieren (auch eine Nachricht auf anderem Gitter als `CLAT`), bleibt der Lauf ausstehend und kommt beim nächsten
   Start dran. Ab 18 h Alter geht er auch unvollständig ins Paket (`org.predictiondb.complete =
   false`, fehlende Schritte in `run.json`), damit er nicht ganz verloren geht.
 - **Gemessen** (00Z vom 15.12.2026, Cloud-Sandbox): 50 MB je Lauf, gut 3 min. Mit vier Läufen am

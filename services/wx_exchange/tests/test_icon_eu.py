@@ -152,3 +152,49 @@ def test_dwd_listing() -> None:
     assert src.runs() == [RUN - timedelta(hours=18), RUN]
     assert src.steps("T_2M", RUN) == [0, 120]
     assert src.steps("H_SNOW", RUN) == []
+
+
+def test_failed_download_stays_pending_and_grid_checked() -> None:
+    """@relation(SWR-WXX-090, scope=function)"""
+    fake = FakeRegistry(repository="owner/data/icon-eu-silver")
+    source = FakeSource([RUN])
+
+    def flaky(data: bytes) -> tuple[np.ndarray, dict[str, Any]]:
+        path, step = data.decode().split("|")
+        if path == "CLCT" and step == "5":
+            raise RuntimeError("ecCodes: Ende der Nachricht")
+        if path == "H_SNOW" and step == "7":
+            return np.zeros(6), {"grid_uuid": "anderes", "points": 6}
+        return fake_decode(data)
+
+    def pub(now: datetime) -> icon_eu.IconEuPublisher:
+        return icon_eu.IconEuPublisher(
+            registry(fake), source, decode=flaky, workers=2, clock=lambda: now
+        )
+
+    res = pub(RUN + timedelta(hours=4)).publish()
+    assert [r.status for r in res] == ["pending"]
+    assert res[0].missing == {"CLCT": [5], "H_SNOW": [7]}
+    assert fake.manifest_puts() == 0
+
+    res = pub(RUN + timedelta(hours=19)).publish()
+    assert [(r.status, r.detail) for r in res] == [("published", "unvollständig")]
+    info, _ = icon_eu.load_run(registry(fake, write=False), RUN)
+    assert info["missing"] == {"CLCT": [5], "H_SNOW": [7]}
+    layer = fake.manifest("2026-12-15-00z")["layers"][1]["annotations"]
+    assert layer["org.predictiondb.run"] == RUN.isoformat()
+    assert fake.manifest("2026-12-15-00z")["annotations"]["org.predictiondb.attribution"]
+
+    # Tag ist inzwischen da (paralleler Lauf): nicht überschreiben
+    puts = fake.manifest_puts()
+    again = pub(RUN + timedelta(hours=19))
+    assert again.publish_run(RUN).status == "exists"
+    assert fake.manifest_puts() == puts
+
+
+def test_hourly_fields_need_all_steps() -> None:
+    """@relation(SWR-WXX-090, scope=function)"""
+    fake = FakeRegistry(repository="owner/data/icon-eu-silver")
+    source = FakeSource([RUN], gaps={"U_10M": {100}, "T_2M": {100}})
+    res = publisher(fake, source, RUN + timedelta(hours=4)).publish()
+    assert res[0].status == "pending" and res[0].missing == {"U_10M": [100]}

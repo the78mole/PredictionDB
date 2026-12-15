@@ -635,8 +635,9 @@ STATEMENT: >>>
 Ausschnitt Deutschland und Nachbarn (42–58° N, 5° W–24,5° O), mit ``grid.npz`` (Zellindex,
 Koordinaten, Geländehöhe, Landanteil, Höhen der unteren Modellflächen), einem Layer je Feld und
 ``run.json``. Ein Lauf, dem noch Pflichtschritte fehlen (stündlich bis 78 h, dann 3-stündlich bis
-120 h), bleibt ausstehend; ab 18 h Alter wird er mit Annotation ``complete=false`` und den
-fehlenden Schritten in ``run.json`` veröffentlicht. Vorhandene Tags werden nicht neu gebaut.
+120 h; Wind 10 m, Böen und Strahlung stündlich bis 120 h) oder bei dem ein Schritt nicht geladen,
+nicht dekodiert oder auf anderem Gitter geliefert wurde, bleibt ausstehend; ab 18 h Alter wird er mit Annotation ``complete=false`` und den
+fehlenden Schritten in ``run.json`` veröffentlicht. Vorhandene Tags werden nicht neu gebaut und vor dem Schreiben erneut geprüft.
 <<<
 QUELLE: Nutzerwunsch 2026-12-15 (ICON mit auf die Liste, Sammeln per Action)
 RELATIONS:

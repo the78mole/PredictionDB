@@ -15,7 +15,7 @@ Aufbau eines Artefakts (ein Manifest je Lauf):
 
 - ``grid.npz``: ``index`` (Zelle im vollen Gitter), ``lat``, ``lon``, ``hsurf``, ``fr_land`` und
   die Halbflächenhöhen ``hhl_71`` … ``hhl_75`` (Höhe der Modellflächen 71/72 über Grund ist
-  ``(hhl_k + hhl_k+1) / 2 - hhl_75``, etwa 162 m und 93 m).
+  ``(hhl_k + hhl_k+1) / 2 - hhl_75``, im Median etwa 164 m und 94 m).
 - je Feld ``<KEY>.i16.xz``: Werte ``(wert - offset) / precision`` gerundet als int16, entlang der
   Schritte differenziert (modulo 2^16), Bytes nach High/Low getrennt, mit xz gepackt. Fehlwerte
   sind ``-32768``. Form, Schritte, Präzision und Offset stehen in den Layer-Annotationen und in
@@ -56,6 +56,7 @@ ARTIFACT_TYPE = "application/vnd.predictiondb.icon-eu.v1"
 FIELD_TYPE = "application/vnd.predictiondb.icon-eu.field.v1.i16+xz"
 GRID_TYPE = "application/vnd.predictiondb.icon-eu.grid.v1+npz"
 RUN_TYPE = "application/vnd.predictiondb.icon-eu.run.v1+json"
+ATTRIBUTION = "Quelle: Deutscher Wetterdienst (ICON-EU), zugeschnitten und kodiert"
 LICENSE = (
     "DWD Open Data, Nutzungsbedingungen https://www.dwd.de/EN/service/legal_notice/"
     "legal_notice_node.html; Quelle: Deutscher Wetterdienst, zugeschnitten und kodiert"
@@ -67,6 +68,8 @@ BBOX = (42.0, 58.0, -5.0, 24.5)
 MAIN_HOURS = (0, 6, 12, 18)
 #: Schritte, die jeder Hauptlauf für jedes Feld haben muss: stündlich bis 78 h, dann 3-stündlich
 CORE_STEPS = (*range(0, 79), *range(81, 121, 3))
+#: Felder mit ``hourly`` liefert der DWD stündlich bis 120 h (Wind 10 m, Böen, Strahlung)
+HOURLY_STEPS = tuple(range(0, 121))
 #: höchstens so viele Downloads gleichzeitig (DWD-Server, eine Datei je Feld und Schritt)
 DOWNLOADS = 16
 INT16_MISSING = -32768
@@ -85,21 +88,48 @@ class Field:
     precision: float
     offset: float = 0.0
     title: str = ""
+    hourly: bool = False
+
+    @property
+    def expected(self) -> tuple[int, ...]:
+        """Pflichtschritte dieses Felds in einem Hauptlauf."""
+        return HOURLY_STEPS if self.hourly else CORE_STEPS
 
 
 #: Wind (10 m, Böen, Modellflächen 72 ≈ 93 m und 71 ≈ 162 m über Grund) und PV (Direkt- und
 #: Diffusstrahlung als Mittel seit Laufbeginn, Bewölkung, Temperatur, Schnee auf Modulen)
 FIELDS: tuple[Field, ...] = (
-    Field("U_10M", "U_10M", "m/s", 0.1, title="Wind U 10 m"),
-    Field("V_10M", "V_10M", "m/s", 0.1, title="Wind V 10 m"),
-    Field("VMAX_10M", "VMAX_10M", "m/s", 0.1, title="Böen 10 m, Maximum seit letztem Schritt"),
-    Field("U_ML72", "U/lvt1/150/lv1/72", "m/s", 0.1, title="Wind U Modellfläche 72 (~93 m)"),
-    Field("V_ML72", "V/lvt1/150/lv1/72", "m/s", 0.1, title="Wind V Modellfläche 72 (~93 m)"),
-    Field("U_ML71", "U/lvt1/150/lv1/71", "m/s", 0.1, title="Wind U Modellfläche 71 (~162 m)"),
-    Field("V_ML71", "V/lvt1/150/lv1/71", "m/s", 0.1, title="Wind V Modellfläche 71 (~162 m)"),
+    Field("U_10M", "U_10M", "m/s", 0.1, title="Wind U 10 m", hourly=True),
+    Field("V_10M", "V_10M", "m/s", 0.1, title="Wind V 10 m", hourly=True),
+    Field(
+        "VMAX_10M",
+        "VMAX_10M",
+        "m/s",
+        0.1,
+        title="Böen 10 m, Maximum seit letztem Schritt",
+        hourly=True,
+    ),
+    Field("U_ML72", "U/lvt1/150/lv1/72", "m/s", 0.1, title="Wind U Modellfläche 72 (~94 m)"),
+    Field("V_ML72", "V/lvt1/150/lv1/72", "m/s", 0.1, title="Wind V Modellfläche 72 (~94 m)"),
+    Field("U_ML71", "U/lvt1/150/lv1/71", "m/s", 0.1, title="Wind U Modellfläche 71 (~164 m)"),
+    Field("V_ML71", "V/lvt1/150/lv1/71", "m/s", 0.1, title="Wind V Modellfläche 71 (~164 m)"),
     Field("T_2M", "T_2M", "K", 0.05, 273.15, title="Temperatur 2 m"),
-    Field("ASWDIR_S", "ASWDIR_S", "W/m2", 0.5, title="Direktstrahlung, Mittel seit Laufbeginn"),
-    Field("ASWDIFD_S", "ASWDIFD_S", "W/m2", 0.5, title="Diffusstrahlung, Mittel seit Laufbeginn"),
+    Field(
+        "ASWDIR_S",
+        "ASWDIR_S",
+        "W/m2",
+        0.5,
+        title="Direktstrahlung, Mittel seit Laufbeginn",
+        hourly=True,
+    ),
+    Field(
+        "ASWDIFD_S",
+        "ASWDIFD_S",
+        "W/m2",
+        0.5,
+        title="Diffusstrahlung, Mittel seit Laufbeginn",
+        hourly=True,
+    ),
     Field("CLCT", "CLCT", "%", 0.5, title="Gesamtbedeckung"),
     Field("H_SNOW", "H_SNOW", "m", 0.005, title="Schneehöhe"),
 )
@@ -327,26 +357,41 @@ class IconEuPublisher:
         for spec in self.fields:
             steps = self.source.steps(spec.path, run)
             listed[spec.key] = steps
-            gap = sorted(set(CORE_STEPS) - set(steps))
+            gap = sorted(set(spec.expected) - set(steps))
             if gap:
                 missing[spec.key] = gap
         return listed, missing
 
     def _fetch(
-        self, jobs: list[tuple[str, int]], run: datetime, index: npt.NDArray[np.int32]
+        self,
+        jobs: list[tuple[str, int]],
+        run: datetime,
+        index: npt.NDArray[np.int32],
+        points: int,
+        grid_uuid: str,
     ) -> list[npt.NDArray[np.float64] | None]:
-        """Schritte laden und gleich zuschneiden (ein volles Feld hat 768.608 Zellen)."""
-        points = int(index.max()) + 1
+        """Schritte laden und gleich zuschneiden (ein volles Feld hat 768.608 Zellen).
+
+        Jede Nachricht muss auf demselben Gitter liegen wie ``CLAT``/``CLON`` (Zellzahl und
+        ``uuidOfHGrid``), sonst gilt der Schritt als fehlend.
+        """
 
         def one(job: tuple[str, int]) -> npt.NDArray[np.float64] | None:
             path, step = job
             try:
-                values, _ = self.decode(self.source.get(path, run, step))
-            except (httpx.HTTPError, RuntimeError, ValueError) as e:
+                values, meta = self.decode(self.source.get(path, run, step))
+            except Exception as e:  # auch ecCodes-Fehler: der Schritt gilt als fehlend
                 log.warning("ICON-EU %s %s +%d h: %s", tag(run), path, step, e)
                 return None
-            if values.shape[0] < points:
-                log.warning("ICON-EU %s %s +%d h: nur %d Zellen", tag(run), path, step, len(values))
+            if values.shape[0] != points or meta.get("grid_uuid", "") != grid_uuid:
+                log.warning(
+                    "ICON-EU %s %s +%d h: anderes Gitter (%d Zellen, %s)",
+                    tag(run),
+                    path,
+                    step,
+                    values.shape[0],
+                    meta.get("grid_uuid"),
+                )
                 return None
             return values[index]
 
@@ -366,7 +411,16 @@ class IconEuPublisher:
             values, meta = self.decode(self.source.get(path, run, 0))
             grid_raw[name] = values
             meta0 = meta0 or meta
-        lat, lon = grid_raw["lat"], grid_raw["lon"]
+            if meta.get("grid_uuid") != meta0.get("grid_uuid") or len(values) != len(
+                grid_raw["lat"]
+            ):
+                raise RuntimeError(f"{path}: anderes Gitter als CLAT")
+        lat = grid_raw["lat"]
+        # Länge auf [-180, 180) bringen, falls der DWD einmal 0-360° liefert
+        lon = (grid_raw["lon"] + 180.0) % 360.0 - 180.0
+        grid_raw["lon"] = lon
+        points = int(lat.shape[0])
+        grid_uuid = str(meta0.get("grid_uuid", ""))
         s, n, w, e = self.bbox
         index = np.flatnonzero((lat >= s) & (lat <= n) & (lon >= w) & (lon <= e)).astype(np.int32)
         if index.size == 0:
@@ -377,14 +431,26 @@ class IconEuPublisher:
         np.savez_compressed(buf, **arrays)
         grid_bytes = buf.getvalue()
         layers: list[tuple[dict[str, Any], bytes]] = [
-            (_descriptor(GRID_TYPE, grid_bytes, "grid.npz"), grid_bytes)
+            (
+                _descriptor(
+                    GRID_TYPE,
+                    grid_bytes,
+                    "grid.npz",
+                    **{
+                        f"{PREFIX}run": run.isoformat(),
+                        f"{PREFIX}grid_uuid": grid_uuid,
+                        f"{PREFIX}points": str(index.size),
+                    },
+                ),
+                grid_bytes,
+            )
         ]
         field_meta: dict[str, Any] = {}
         for spec in self.fields:
             steps = listed[spec.key]
             if not steps:
                 continue
-            got = self._fetch([(spec.path, st) for st in steps], run, index)
+            got = self._fetch([(spec.path, st) for st in steps], run, index, points, grid_uuid)
             rows = []
             kept: list[int] = []
             for st, row in zip(steps, got, strict=True):
@@ -413,6 +479,10 @@ class IconEuPublisher:
                         data,
                         f"{spec.key}.i16.xz",
                         **{
+                            f"{PREFIX}run": run.isoformat(),
+                            f"{PREFIX}model": "icon-eu",
+                            f"{PREFIX}icon_eu_version": ICON_EU_VERSION,
+                            f"{PREFIX}steps": ",".join(str(st) for st in kept),
                             f"{PREFIX}shape": f"{len(kept)},{index.size}",
                             f"{PREFIX}precision": repr(spec.precision),
                             f"{PREFIX}offset": repr(spec.offset),
@@ -460,12 +530,14 @@ class IconEuPublisher:
                 "org.opencontainers.image.licenses": "LicenseRef-DWD-OpenData",
                 "org.opencontainers.image.description": description(
                     "ICON-EU (DWD) je Hauptlauf, natives Gitter zugeschnitten auf Deutschland "
-                    "und Nachbarn (42-58° N, 5° W-24,5° O), Wind 10 m/93 m/162 m, Böen, "
+                    "und Nachbarn (42-58° N, 5° W-24,5° O), Wind 10 m/94 m/164 m, Böen, "
                     "Strahlung, Bewölkung, Temperatur, Schnee; Quelle: Deutscher Wetterdienst."
                 ),
                 "org.opencontainers.image.created": info["built"],
+                f"{PREFIX}attribution": ATTRIBUTION,
                 f"{PREFIX}model": "icon-eu",
                 f"{PREFIX}run": run.isoformat(),
+                f"{PREFIX}bbox": ",".join(str(v) for v in self.bbox),
                 f"{PREFIX}icon_eu_version": ICON_EU_VERSION,
                 f"{PREFIX}complete": complete,
                 f"{PREFIX}points": str(info["grid"]["points"]),
@@ -483,11 +555,18 @@ class IconEuPublisher:
             n = sum(len(v) for v in missing.values())
             return RunResult(run, "pending", f"{n} Pflichtschritte fehlen noch", missing=missing)
         layers, info = self.build(run)
+        if info["missing"] and not old:
+            # Download oder Dekodieren gescheitert: beim nächsten Start noch einmal versuchen
+            n = sum(len(v) for v in info["missing"].values())
+            return RunResult(run, "pending", f"{n} Schritte nicht geladen", missing=info["missing"])
         if not info["fields"]:
             return RunResult(run, "failed", "kein Feld geladen", missing=info["missing"])
         size = sum(len(b) for _, b in layers)
         if dry_run or self.registry is None:
             return RunResult(run, "dry-run", bytes=size, missing=info["missing"])
+        if self.registry.manifest(tag(run)) is not None:
+            # ein anderer Lauf des Workflows war schneller; nichts überschreiben
+            return RunResult(run, "exists", "inzwischen veröffentlicht")
         for _, data in layers:
             self.registry.push_blob(data)
         self.registry.put_manifest(tag(run), self.manifest(run, [d for d, _ in layers], info))
