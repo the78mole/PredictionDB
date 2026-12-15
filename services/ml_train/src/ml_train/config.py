@@ -101,7 +101,10 @@ class SeriesGroup(BaseModel):
       Teillast läuft und Steinkohle und Gas fast stehen (Braunkohle preissetzend, folgt dem
       CO2-Preis; docs/analysen/eua-rueckrechnung). Dazu ``gk_niveau`` (kürzestes Fenster mit
       Wert, mindestens ``floor``) als Bezugsgröße für ``Variant.scale`` und das letzte
-      Tagesmittel des Preises relativ dazu.
+      Tagesmittel des Preises relativ dazu. ``high_band`` legt das Residuallast-Band der Stunden
+      fest (Quantile des Fensters, Standard oberes Quartil); ``prefix`` trennt die Spalten
+      mehrerer solcher Gruppen (``<prefix>_hoch_14d``, ``<prefix>_niveau``). Gruppennamen
+      beginnen mit ``grenzkosten`` (docs/analysen/abweichungen-2026-11-30-bis-12-13).
     - ``outlook``: erwartete Änderung aus der jüngsten veröffentlichten Ausgabe einer
       Monatsprognose (EIA STEO). ``codes`` sind die Stämme (``steo_brent``), gespeichert je
       Vorlauf k als ``<stamm>_h<kk>``; Merkmal ``ol_<stamm>_h<k>`` = log(Prognose Vorlauf k /
@@ -135,10 +138,20 @@ class SeriesGroup(BaseModel):
     #: ``grenzkosten``: Fenster in Tagen, Mindestniveau (EUR/MWh) und die Reihen der Klassen
     windows: list[int] = Field(default_factory=lambda: [14, 28, 56])
     floor: float = Field(default=20.0, gt=0)
+    #: ``grenzkosten``: Residuallast-Band (Quantile des Fensters) und Spaltenpräfix
+    high_band: tuple[float, float] = (0.75, 1.0)
+    prefix: str = Field(default="gk", pattern=r"^[a-z][a-z0-9]*$")
     residual: str = "residual_load"
     lignite: str = "gen_lignite"
     hard_coal: str = "gen_hard_coal"
     gas: str = "gen_gas"
+
+    @model_validator(mode="after")
+    def _check_band(self) -> SeriesGroup:
+        lo, hi = self.high_band
+        if not 0.0 <= lo < hi <= 1.0:
+            raise ValueError(f"high_band {self.high_band} muss 0 <= lo < hi <= 1 erfüllen")
+        return self
 
     @property
     def stored_codes(self) -> list[str]:
@@ -335,7 +348,7 @@ class Variant(BaseModel):
         ]
         if used and "stage1" not in self.groups:
             raise ValueError(f"Variante {self.name!r}: {', '.join(used)} braucht die Gruppe stage1")
-        if self.merit_order != "aus" and "grenzkosten" not in self.groups:
+        if self.merit_order != "aus" and not any(g.startswith("grenzkosten") for g in self.groups):
             raise ValueError(f"Variante {self.name!r}: merit_order braucht die Gruppe grenzkosten")
         return self
 

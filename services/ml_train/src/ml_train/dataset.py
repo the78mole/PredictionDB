@@ -74,8 +74,7 @@ UTIL_DAYS = 30
 UTIL_Q = (0.05, 0.95)
 LIGNITE_PART = (0.2, 0.8)
 OTHERS_LOW = 0.2
-#: Residuallast "hoch" = oberes Quartil des Fensters; Mindestzahl Stunden je Klasse
-HIGH_Q = 0.75
+#: Mindestzahl Stunden je Klasse (Band "hoch" steht in SeriesGroup.high_band)
 MIN_HOURS = 6
 GFS_VERSIONS = (
     (pd.Timestamp("2021-03-22 12:00", tz="UTC"), 16),
@@ -619,7 +618,9 @@ class FeatureBuilder:
         issues = pd.DatetimeIndex(meta["issue_time"])
         uniq = issues.unique()
         windows = sorted(set(sg.windows))
-        names = [f"gk_{k}_{w}d" for w in windows for k in ("hoch", "braunkohle")]
+        px = sg.prefix
+        lo_q, hi_q = sg.high_band
+        names = [f"{px}_{k}_{w}d" for w in windows for k in ("hoch", "braunkohle")]
         rows: dict[pd.Timestamp, list[float]] = {}
         if len(cls):
             t = cls.index
@@ -634,7 +635,12 @@ class FeatureBuilder:
                     lo = int(t.searchsorted(end - pd.Timedelta(days=w)))
                     p, r, m = price[lo:hi], resid[lo:hi], lig[lo:hi]
                     ok = np.isfinite(p) & np.isfinite(r)
-                    high = ok & (r >= np.quantile(r[ok], HIGH_Q)) if ok.sum() else ok
+                    if ok.sum():
+                        high = ok & (r >= np.quantile(r[ok], lo_q))
+                        if hi_q < 1.0:
+                            high &= r <= np.quantile(r[ok], hi_q)
+                    else:
+                        high = ok
                     brk = ok & m
                     vals.append(float(np.median(p[high])) if high.sum() >= MIN_HOURS else np.nan)
                     vals.append(float(np.median(p[brk])) if brk.sum() >= MIN_HOURS else np.nan)
@@ -644,8 +650,8 @@ class FeatureBuilder:
         # Bezugsniveau: kürzestes Fenster mit Wert, nach unten begrenzt (Ziel wird dadurch geteilt)
         niveau = pd.Series(np.nan, index=tab.index)
         for w in windows:
-            niveau = niveau.fillna(tab[f"gk_hoch_{w}d"])
-        tab["gk_niveau"] = niveau.clip(lower=sg.floor)
+            niveau = niveau.fillna(tab[f"{px}_hoch_{w}d"])
+        tab[f"{px}_niveau"] = niveau.clip(lower=sg.floor)
         # letztes vollständig bekanntes Tagesmittel des Preises relativ zum Niveau
         if sg.codes[0] in self.daily_mean.columns:
             dm = self.daily_mean[sg.codes[0]]
@@ -654,8 +660,8 @@ class FeatureBuilder:
                 known = self._known_until(sg.codes[0], i).tz_convert(BERLIN)
                 d = (known - H).date()
                 full.append(pd.Timestamp(d if known.hour == 0 else d - timedelta(days=1)))
-            tab["gk_vortag_rel"] = (
-                dm.reindex(pd.DatetimeIndex(full)).to_numpy() / tab["gk_niveau"].to_numpy()
+            tab[f"{px}_vortag_rel"] = (
+                dm.reindex(pd.DatetimeIndex(full)).to_numpy() / tab[f"{px}_niveau"].to_numpy()
             )
         out = tab.reindex(issues)
         out.index = meta.index

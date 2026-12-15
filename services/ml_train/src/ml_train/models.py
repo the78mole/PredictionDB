@@ -48,8 +48,6 @@ RESIDUAL = "s1_residual_load"
 MO_COLUMNS = ["mo_z", "mo_preis", "mo_preis_ens", "mo_preis_hoch"]
 #: Bezug von ``merit_order: misch``: Mittel aus Kurvenpreis und ``center`` des Preisziels
 MO_MIX = "mo_misch"
-#: Bezugsniveau der Merit-Order-Kurve (Gruppe ``grenzkosten``)
-MO_LEVEL = "gk_niveau"
 #: Streuung der GEFS-Kapazitätsfaktoren und der zugehörige Bestand (MW) für die Streuung der
 #: Residuallast; fehlende Spalten zählen als 0
 MO_SPREAD = [
@@ -369,6 +367,15 @@ class TwoStageModel:
         return "stage1" in self.variant.groups
 
     @property
+    def mo_level(self) -> str | None:
+        """Spalte des Grenzkostenniveaus: ``<prefix>_niveau`` der ersten Grenzkosten-Gruppe."""
+        for name in self.variant.groups:
+            sg = self.cfg.series_groups.get(name)
+            if sg is not None and sg.mode == "grenzkosten":
+                return f"{sg.prefix}_niveau"
+        return None
+
+    @property
     def uses_merit_order(self) -> bool:
         return self.variant.merit_order != "aus"
 
@@ -390,8 +397,8 @@ class TwoStageModel:
 
         @relation(SWR-MLT-035, scope=function)
         """
-        groups = self.variant.groups
-        if not self.uses_stage1 or "grenzkosten" not in groups or MO_LEVEL not in frame.X.columns:
+        lvl = self.mo_level
+        if not self.uses_stage1 or lvl is None or lvl not in frame.X.columns:
             raise ValueError(
                 f"Variante {self.variant.name!r}: merit_order braucht stage1 und grenzkosten"
             )
@@ -404,7 +411,7 @@ class TwoStageModel:
                 "ts": frame.meta["ts"].to_numpy(),
                 "r": self._actual_residual_gw(frame),
                 "z": frame.y[price[0]].to_numpy(dtype=np.float64)
-                / frame.X[MO_LEVEL].to_numpy(dtype=np.float64),
+                / frame.X[lvl].to_numpy(dtype=np.float64),
             }
         ).dropna()
         df = df.drop_duplicates("ts")
@@ -431,7 +438,8 @@ class TwoStageModel:
         """@relation(SWR-MLT-035, scope=function)"""
         assert self.merit_order is not None
         r = X[RESIDUAL].to_numpy(dtype=np.float64) / 1000.0
-        lvl = X[MO_LEVEL].to_numpy(dtype=np.float64)
+        assert self.mo_level is not None
+        lvl = X[self.mo_level].to_numpy(dtype=np.float64)
         s = self._residual_sigma_gw(X)
         mo = self.merit_order
         X["mo_z"] = mo.z(r)
@@ -613,8 +621,8 @@ class TwoStageModel:
                 *([m.scale] if m.scale else []),
             ]
         ]
-        if self.merit_order is not None:
-            cols.append(MO_LEVEL)
+        if self.merit_order is not None and self.mo_level is not None:
+            cols.append(self.mo_level)
         return [c for c in dict.fromkeys(cols) if c not in own]
 
     def predict(self, frame: FeatureFrame) -> dict[str, pd.DataFrame]:

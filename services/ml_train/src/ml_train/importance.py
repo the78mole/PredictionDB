@@ -42,7 +42,7 @@ def feature_group(feature: str, cfg: ModelConfig, variant: Variant) -> str:
         sg = cfg.series_groups.get(name)
         if sg is None:
             continue
-        if sg.mode == "grenzkosten" and feature.startswith("gk_"):
+        if sg.mode == "grenzkosten" and feature.startswith(f"{sg.prefix}_"):
             return name
         for code in sg.codes:
             if sg.mode == "lags" and any(feature == f"lag_{code}_{lag}" for lag in sg.lags):

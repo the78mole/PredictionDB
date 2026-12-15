@@ -99,6 +99,21 @@ series_groups:
     mode: grenzkosten
     codes: [da_price_de_lu]
     windows: [14, 28, 56]
+  # Wie grenzkosten, aber Niveau ohne die Knappheitsstunden: Stunden über dem Knappheitsrand
+  # hoben nach dem 03./04.12.2026 das Niveau um 26 % und die Preisprognose der windigen Tage
+  # danach um rund 40 EUR/MWh (docs/analysen/abweichungen-2026-11-30-bis-12-13)
+  grenzkosten_mitte:              # mittlere Residuallast (Quantil 0,50-0,75)
+    mode: grenzkosten
+    codes: [da_price_de_lu]
+    windows: [14, 28, 56]
+    high_band: [0.5, 0.75]
+    prefix: gkm
+  grenzkosten_rand:               # oberes Quartil ohne die obersten 5 %
+    mode: grenzkosten
+    codes: [da_price_de_lu]
+    windows: [14, 28, 56]
+    high_band: [0.75, 0.95]
+    prefix: gkr
   # Marktwerte nach EEG, selbst aus SMARD berechnet (Quelle pdb_marktwert)
   marktwerte:
     mode: asof
@@ -329,6 +344,23 @@ variants:
     groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
              marktwerte, grenzkosten, stage1]
     scale: {da_price_de_lu: gk_niveau}
+    merit_order: misch
+    scarcity_weight: 1.0
+    requires_weather: true
+    train_from: 2021-03-23
+  # Champion mit Grenzkostenniveau ohne Knappheitsstunden (mittleres Band bzw. ohne oberste 5 %)
+  - name: wetter_frei_gkm_skaliert_gefs_momisch_gewichtet
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten_mitte, stage1]
+    scale: {da_price_de_lu: gkm_niveau}
+    merit_order: misch
+    scarcity_weight: 1.0
+    requires_weather: true
+    train_from: 2021-03-23
+  - name: wetter_frei_gkr_skaliert_gefs_momisch_gewichtet
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten_rand, stage1]
+    scale: {da_price_de_lu: gkr_niveau}
     merit_order: misch
     scarcity_weight: 1.0
     requires_weather: true
