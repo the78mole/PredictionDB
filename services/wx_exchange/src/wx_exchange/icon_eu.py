@@ -96,8 +96,9 @@ class Field:
         return HOURLY_STEPS if self.hourly else CORE_STEPS
 
 
-#: Wind (10 m, Böen, Modellflächen 72 ≈ 93 m und 71 ≈ 162 m über Grund) und PV (Direkt- und
-#: Diffusstrahlung als Mittel seit Laufbeginn, Bewölkung, Temperatur, Schnee auf Modulen)
+#: Wind (10 m, Böen, Modellflächen 72 ≈ 94 m und 71 ≈ 164 m über Grund) und PV (Direkt- und
+#: Diffusstrahlung als Mittel seit Laufbeginn, Bewölkung, Temperatur, Schnee auf Modulen),
+#: dazu Luftdruck auf Meereshöhe für die Großwetterlage (Flaute, Dunkelflaute)
 FIELDS: tuple[Field, ...] = (
     Field("U_10M", "U_10M", "m/s", 0.1, title="Wind U 10 m", hourly=True),
     Field("V_10M", "V_10M", "m/s", 0.1, title="Wind V 10 m", hourly=True),
@@ -132,6 +133,7 @@ FIELDS: tuple[Field, ...] = (
     ),
     Field("CLCT", "CLCT", "%", 0.5, title="Gesamtbedeckung"),
     Field("H_SNOW", "H_SNOW", "m", 0.005, title="Schneehöhe"),
+    Field("PMSL", "PMSL", "Pa", 10.0, 101325.0, title="Luftdruck auf Meereshöhe (Großwetterlage)"),
 )
 #: statische Felder des Gitters (Schritt 0 jedes Laufs)
 GRID_FIELDS = {
@@ -531,7 +533,8 @@ class IconEuPublisher:
                 "org.opencontainers.image.description": description(
                     "ICON-EU (DWD) je Hauptlauf, natives Gitter zugeschnitten auf Deutschland "
                     "und Nachbarn (42-58° N, 5° W-24,5° O), Wind 10 m/94 m/164 m, Böen, "
-                    "Strahlung, Bewölkung, Temperatur, Schnee; Quelle: Deutscher Wetterdienst."
+                    "Strahlung, Bewölkung, Temperatur, Schnee, Druck; "
+                    "Quelle: Deutscher Wetterdienst."
                 ),
                 "org.opencontainers.image.created": info["built"],
                 f"{PREFIX}attribution": ATTRIBUTION,

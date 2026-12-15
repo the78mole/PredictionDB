@@ -286,18 +286,18 @@ icon-eu.yml (03:40, 09:40, 15:40, 21:40 UTC)
   83.951 Zellen. Kein Regridding.
 - **Felder:** `U_10M`, `V_10M`, `VMAX_10M`, Wind U/V auf den Modellflächen 72 (≈ 94 m) und 71
   (≈ 164 m über Grund), `T_2M`, `ASWDIR_S`, `ASWDIFD_S` (Mittel seit Laufbeginn, wie beim DWD),
-  `CLCT`, `H_SNOW`. Schritte: was der DWD liefert, mindestens stündlich bis 78 h und 3-stündlich
+  `CLCT`, `H_SNOW`, `PMSL` (Großwetterlage, Flaute). Schritte: was der DWD liefert, mindestens stündlich bis 78 h und 3-stündlich
   bis 120 h; Wind 10 m, Böen und Strahlung stündlich bis 120 h.
 - **Vollständigkeit:** Fehlen Pflichtschritte auf dem Server oder scheitert ein Download bzw. das Dekodieren (auch eine Nachricht auf anderem Gitter als `CLAT`), bleibt der Lauf ausstehend und kommt beim nächsten
   Start dran. Ab 18 h Alter geht er auch unvollständig ins Paket (`org.predictiondb.complete =
   false`, fehlende Schritte in `run.json`), damit er nicht ganz verloren geht.
-- **Gemessen** (00Z vom 15.12.2026, Cloud-Sandbox): 50 MB je Lauf, gut 3 min. Mit vier Läufen am
-  Tag sind das rund 200 MB am Tag bzw. 73 GB im Jahr.
+- **Gemessen** (00Z vom 15.12.2026, Cloud-Sandbox): 52 MB je Lauf, gut 3 min. Mit vier Läufen am
+  Tag sind das rund 210 MB am Tag bzw. 76 GB im Jahr.
 
 | Layer | Inhalt |
 |---|---|
 | `grid.npz` | `index` (Zelle im vollen Gitter), `lat`, `lon`, `hsurf`, `fr_land`, `hhl_71` … `hhl_75` |
-| `<FELD>.i16.xz` | `[Schritt, Zelle]` als int16 mit fester Präzision je Feld (Wind 0,1 m/s, T 0,05 K, Strahlung 0,5 W/m², Bewölkung 0,5 %, Schnee 5 mm), entlang der Schritte differenziert, Bytes getrennt, xz |
+| `<FELD>.i16.xz` | `[Schritt, Zelle]` als int16 mit fester Präzision je Feld (Wind 0,1 m/s, T 0,05 K, Strahlung 0,5 W/m², Bewölkung 0,5 %, Schnee 5 mm, Druck 10 Pa), entlang der Schritte differenziert, Bytes getrennt, xz |
 | `run.json` | Lauf, Quelle, Lizenz, Gitter-UUID, je Feld Schritte, Form, Präzision und Offset, fehlende Schritte |
 
 Lesen: `wx_exchange.icon_eu.load_run(registry, run)` gibt `run.json` und je Feld ein

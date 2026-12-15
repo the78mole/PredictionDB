@@ -250,6 +250,7 @@ Seit 2026-12-15 sichert der Workflow `icon-eu.yml` jeden Hauptlauf (00, 06, 12, 
 ICON-EU als Paket `ghcr.io/the78mole/predictiondb-data/icon-eu-silver:JJJJ-MM-TT-HHz`, weil der
 DWD die Läufe nur rund 24 h vorhält. Natives Dreiecksgitter, 83.951 Zellen in 42–58° N,
 5° W–24,5° O; Wind 10 m, Böen, Wind auf den Modellflächen 72 (≈ 94 m) und 71 (≈ 164 m),
-Direkt- und Diffusstrahlung, Bewölkung, 2-m-Temperatur, Schneehöhe; etwa 50 MB je Lauf. Weder
+Direkt- und Diffusstrahlung, Bewölkung, 2-m-Temperatur, Schneehöhe, Luftdruck auf Meereshöhe;
+etwa 52 MB je Lauf. Weder
 Datenbank noch Gold noch Modell nutzen die Daten bisher. Aufbau und Kodierung:
 [services/wx_exchange/README.md](../services/wx_exchange/README.md#icon-eu-sammeln).
