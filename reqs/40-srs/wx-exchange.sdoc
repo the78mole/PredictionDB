@@ -620,6 +620,49 @@ RELATIONS:
 [[/SECTION]]
 
 [[SECTION]]
+TITLE: ICON-EU sammeln
+
+[REQUIREMENT]
+UID: SWR-WXX-090
+ART: Schnittstelle
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: ICON-EU-Artefakt je Hauptlauf
+STATEMENT: >>>
+``icon-eu publish`` muss jeden Hauptlauf (00, 06, 12, 18Z) von ICON-EU, den
+``opendata.dwd.de`` anbietet und der in GHCR fehlt, als OCI-Artefakt
+``predictiondb-data/icon-eu-silver:JJJJ-MM-TT-HHz`` ablegen: natives Gitter, nur die Zellen im
+Ausschnitt Deutschland und Nachbarn (42–58° N, 5° W–24,5° O), mit ``grid.npz`` (Zellindex,
+Koordinaten, Geländehöhe, Landanteil, Höhen der unteren Modellflächen), einem Layer je Feld und
+``run.json``. Ein Lauf, dem noch Pflichtschritte fehlen (stündlich bis 78 h, dann 3-stündlich bis
+120 h; Wind 10 m, Böen und Strahlung stündlich bis 120 h) oder bei dem ein Schritt nicht geladen,
+nicht dekodiert oder auf anderem Gitter geliefert wurde, bleibt ausstehend; ab 18 h Alter wird er mit Annotation ``complete=false`` und den
+fehlenden Schritten in ``run.json`` veröffentlicht. Vorhandene Tags werden nicht neu gebaut und vor dem Schreiben erneut geprüft.
+<<<
+QUELLE: Nutzerwunsch 2026-12-15 (ICON mit auf die Liste, Sammeln per Action)
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PUB-002
+
+[REQUIREMENT]
+UID: SWR-WXX-091
+ART: Qualität
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: ICON-EU platzsparend und nachvollziehbar kodieren
+STATEMENT: >>>
+Jedes Feld muss als int16 mit fester Präzision und festem Offset je Feld, entlang der Schritte
+differenziert (modulo 2^16), byteweise getrennt und xz-gepackt abgelegt werden; Fehlwerte als
+``-32768``. ``decode_field`` muss die Werte bis auf die halbe Präzision zurückgeben. Werte
+außerhalb des int16-Bereichs werden gekappt statt den Lauf zu verwerfen.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PUB-002
+
+[[/SECTION]]
+
+[[SECTION]]
 TITLE: Robustheit
 
 [REQUIREMENT]

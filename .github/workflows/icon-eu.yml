@@ -1,0 +1,67 @@
+name: ICON-EU sammeln
+
+# Sichert jeden Hauptlauf (00, 06, 12, 18Z, 120 h) von ICON-EU des DWD als zugeschnittenes
+# Silber in GHCR (ghcr.io/the78mole/predictiondb-data/icon-eu-silver, Tag JJJJ-MM-TT-HHz). Der
+# DWD hält die Läufe auf opendata.dwd.de nur rund 24 h vor; ohne diesen Workflow gibt es keine
+# ICON-Historie zum Trainieren. Modell und Gold nutzen ICON-EU noch nicht.
+#
+# Ein Hauptlauf liegt beim DWD etwa 3 h 20 min nach Laufzeit vollständig vor. Vier Starts am
+# Tag: jeder nimmt alle fertigen Läufe mit, die in GHCR noch fehlen, also wird jeder Lauf bis
+# zu dreimal versucht, bevor der DWD ihn löscht. Ein noch unvollständiger Lauf bleibt
+# „pending“; ab 18 h Alter geht er auch unvollständig ins Archiv (Annotation complete=false).
+on:
+  schedule:
+    - cron: "40 3 * * *"
+    - cron: "40 9 * * *"
+    - cron: "40 15 * * *"
+    - cron: "40 21 * * *"
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: Laufzeiten (Komma-getrennt)
+        default: "0,6,12,18"
+
+concurrency:
+  group: icon-eu
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PDB_LOG_JSON: "false"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  collect:
+    name: Neue Läufe nach GHCR
+    # schreibt mit packages: write; nur vom Standardzweig, nie von einem beliebigen Branch
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      WX_EXCHANGE_USERNAME: ${{ github.actor }}
+      WX_EXCHANGE_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          save-cache: false
+      - run: uv sync --locked --no-dev --package wx-exchange
+      - name: Fertige Läufe holen, zuschneiden und nach GHCR
+        shell: bash  # mit pipefail: ein Fehler des Publishers bleibt trotz tee sichtbar
+        env:
+          HOURS: ${{ inputs.hours || '0,6,12,18' }}
+        run: |
+          case "$HOURS" in ''|*[!0-9,]*) echo "hours: nur Ziffern und Kommas" >&2; exit 2 ;; esac
+          uv run --no-sync wx-exchange icon-eu publish --hours "$HOURS" | tee ergebnis.json
+          {
+            echo "### ICON-EU"
+            echo '```json'
+            cat ergebnis.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
