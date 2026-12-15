@@ -638,7 +638,7 @@ class FeatureBuilder:
                     if ok.sum():
                         high = ok & (r >= np.quantile(r[ok], lo_q))
                         if hi_q < 1.0:
-                            high &= r < np.quantile(r[ok], hi_q)
+                            high &= r <= np.quantile(r[ok], hi_q)
                     else:
                         high = ok
                     brk = ok & m

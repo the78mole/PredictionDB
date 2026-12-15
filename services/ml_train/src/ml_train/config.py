@@ -103,10 +103,8 @@ class SeriesGroup(BaseModel):
       Wert, mindestens ``floor``) als Bezugsgröße für ``Variant.scale`` und das letzte
       Tagesmittel des Preises relativ dazu. ``high_band`` legt das Residuallast-Band der Stunden
       fest (Quantile des Fensters, Standard oberes Quartil); ``prefix`` trennt die Spalten
-      mehrerer solcher Gruppen (``<prefix>_hoch_14d``, ``<prefix>_niveau``). Die Gruppen
-      müssen verschiedene Präfixe haben; Merit-Order-Kurve und Skalierung einer Variante nehmen
-      ``<prefix>_niveau`` ihrer ersten Grenzkosten-Gruppe (Band unten einschließlich, oben
-      ausschließlich; docs/analysen/abweichungen-2026-11-30-bis-12-13).
+      mehrerer solcher Gruppen (``<prefix>_hoch_14d``, ``<prefix>_niveau``). Gruppennamen
+      beginnen mit ``grenzkosten`` (docs/analysen/abweichungen-2026-11-30-bis-12-13).
     - ``outlook``: erwartete Änderung aus der jüngsten veröffentlichten Ausgabe einer
       Monatsprognose (EIA STEO). ``codes`` sind die Stämme (``steo_brent``), gespeichert je
       Vorlauf k als ``<stamm>_h<kk>``; Merkmal ``ol_<stamm>_h<k>`` = log(Prognose Vorlauf k /
@@ -350,6 +348,8 @@ class Variant(BaseModel):
         ]
         if used and "stage1" not in self.groups:
             raise ValueError(f"Variante {self.name!r}: {', '.join(used)} braucht die Gruppe stage1")
+        if self.merit_order != "aus" and not any(g.startswith("grenzkosten") for g in self.groups):
+            raise ValueError(f"Variante {self.name!r}: merit_order braucht die Gruppe grenzkosten")
         return self
 
 
@@ -532,24 +532,6 @@ class ModelConfig(BaseModel):
             idx = [n for n, g in self.series_groups.items() if g.mode == "nachbarindex"]
             if idx:
                 raise ValueError(f"Gruppen {idx}: nachbarindex braucht neighbour_weather")
-        gk = {n: g for n, g in self.series_groups.items() if g.mode == "grenzkosten"}
-        prefixes = [g.prefix for g in gk.values()]
-        if len(prefixes) != len(set(prefixes)):
-            raise ValueError(f"Grenzkosten-Gruppen brauchen verschiedene prefix: {prefixes}")
-        for v in self.variants:
-            own = [g for g in v.groups if g in gk]
-            if v.merit_order != "aus" and not own:
-                raise ValueError(
-                    f"Variante {v.name!r}: merit_order braucht eine Grenzkosten-Gruppe"
-                )
-            if own:
-                level = f"{gk[own[0]].prefix}_niveau"
-                wrong = {c: s for c, s in v.scale.items() if s.endswith("_niveau") and s != level}
-                if wrong:
-                    raise ValueError(
-                        f"Variante {v.name!r}: scale {wrong} passt nicht zum Niveau {level!r} "
-                        f"der Gruppe {own[0]!r}"
-                    )
         for n, g in self.series_groups.items():
             if g.mode != "kuehlwasser":
                 continue

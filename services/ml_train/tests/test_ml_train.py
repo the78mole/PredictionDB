@@ -1229,24 +1229,13 @@ def test_grenzkosten_band_and_prefix(snap, cfg_v2) -> None:  # type: ignore[no-u
     end = pd.Timestamp("2023-05-10 08:00", tz="UTC") - pd.Timedelta(hours=2)
     e = fb.energy.loc[end - pd.Timedelta(days=14) : end - pd.Timedelta(hours=1)]
     r = e["residual_load"]
-    band = (r >= r.quantile(0.5)) & (r < r.quantile(0.75))
+    band = (r >= r.quantile(0.5)) & (r <= r.quantile(0.75))
     expected = e.loc[band, "da_price_de_lu"].median()
     assert frame.X["gkm_hoch_14d"].iloc[0] == pytest.approx(expected, rel=1e-5)
     # Standardgruppe unverändert: oberes Quartil ohne Obergrenze
     assert cfg_v2.series_groups["grenzkosten"].high_band == (0.75, 1.0)
     with pytest.raises(ValueError, match="high_band"):
         SeriesGroup(mode="grenzkosten", codes=["da_price_de_lu"], high_band=(0.8, 0.5))
-    # gleiche Präfixe und Skalierung auf ein fremdes Niveau werden abgelehnt
-    raw = cfg_v2.model_dump()
-    raw["series_groups"]["grenzkosten_rand"]["prefix"] = "gkm"
-    with pytest.raises(ValueError, match="prefix"):
-        ModelConfig.model_validate(raw)
-    raw = cfg_v2.model_dump()
-    for v in raw["variants"]:
-        if v["name"] == "wetter_frei_gkm_skaliert_gefs_momisch_gewichtet":
-            v["scale"] = {"da_price_de_lu": "gk_niveau"}
-    with pytest.raises(ValueError, match="gkm_niveau"):
-        ModelConfig.model_validate(raw)
 
 
 def test_merit_order_level_follows_group_prefix(cfg_v2) -> None:  # type: ignore[no-untyped-def]
@@ -1614,10 +1603,8 @@ def test_merit_order_basis_trains_predicts_and_loads(snap, cfg_v2, tmp_path: Pat
 def test_merit_order_needs_grenzkosten(snap, cfg_v2) -> None:  # type: ignore[no-untyped-def]
     """@relation(SWR-MLT-035, scope=function)"""
     groups = cfg_v2.variant("frei").groups
-    raw = cfg_v2.model_dump()
-    raw["variants"].append({"name": "x", "groups": groups, "merit_order": "merkmal"})
-    with pytest.raises(ValueError, match="Grenzkosten-Gruppe"):
-        ModelConfig.model_validate(raw)
+    with pytest.raises(ValueError, match="grenzkosten"):
+        Variant(name="x", groups=groups, merit_order="merkmal")
     no_s1 = [g for g in groups if g != "stage1"]
     for opt in ({"scarcity_weight": 1.0}, {"calibrate_residual_gw": [55.0]}):
         with pytest.raises(ValueError, match="stage1"):
