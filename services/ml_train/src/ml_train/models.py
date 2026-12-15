@@ -115,6 +115,9 @@ class QuantileModel:
     class_col: str | None = None
     class_edges: list[float] = field(default_factory=list)
     class_shifts: dict[int, dict[str, float]] = field(default_factory=dict)
+    #: Korrektur je Vorlauftag im Lernraum (``Variant.calibrate_median``): Stützstellen des
+    #: rohen Medians und Verschiebung aller Quantile dort, linear dazwischen, außen konstant
+    median_map: dict[int, tuple[list[float], list[float]]] = field(default_factory=dict)
 
     def _scale(self, X: pd.DataFrame) -> np.ndarray:
         out = np.ones(len(X))
@@ -155,7 +158,25 @@ class QuantileModel:
 
     def _raw(self, X: pd.DataFrame) -> np.ndarray:
         Xf = X[self.features]
-        return np.column_stack([self.boosters[qname(q)].predict(Xf) for q in self.quantiles])
+        raw = np.column_stack([self.boosters[qname(q)].predict(Xf) for q in self.quantiles])
+        if self.median_map and 0.5 in self.quantiles:
+            raw = raw + self.median_delta(X, raw[:, self.quantiles.index(0.5)])[:, None]
+        return raw
+
+    def median_delta(self, X: pd.DataFrame, med: np.ndarray) -> np.ndarray:
+        """Verschiebung je Zeile aus ``median_map`` für den rohen Median ``med`` (Lernraum).
+
+        @relation(SWR-MLT-038, scope=function)
+        """
+        out = np.zeros(len(med))
+        if not self.median_map or "lead_day" not in X:
+            return out
+        lead = X["lead_day"].to_numpy()
+        for d, (xs, ds) in self.median_map.items():
+            rows = (lead == d) & np.isfinite(med)
+            if rows.any():
+                out[rows] = np.interp(med[rows], xs, ds)
+        return out
 
     def _classes(self, X: pd.DataFrame) -> np.ndarray | None:
         if self.class_col is None or not self.class_edges or self.class_col not in X:
@@ -277,6 +298,7 @@ class QuantileModel:
             "class_col": self.class_col,
             "class_edges": self.class_edges,
             "class_shifts": {str(c): sh for c, sh in self.class_shifts.items()},
+            "median_map": {str(d): [xs, ds] for d, (xs, ds) in self.median_map.items()},
         }
 
     @classmethod
@@ -296,7 +318,38 @@ class QuantileModel:
         m.class_col = d.get("class_col")
         m.class_edges = list(d.get("class_edges", []))
         m.class_shifts = {int(k): v for k, v in d.get("class_shifts", {}).items()}
+        m.median_map = {
+            int(k): (list(v[0]), list(v[1])) for k, v in d.get("median_map", {}).items()
+        }
         return m
+
+
+def fit_median_map(
+    x: np.ndarray, r: np.ndarray, lead: np.ndarray, n_bins: int = 20, min_rows: int = 200
+) -> dict[int, tuple[list[float], list[float]]]:
+    """Monotone Korrektur des Medians je Vorlauftag aus Prognose ``x`` und Ist ``r``.
+
+    Je Vorlauftag werden die Zeilen nach ``x`` in bis zu ``n_bins`` gleich große Klassen mit
+    mindestens ``min_rows`` Zeilen geteilt. Stützstelle ist der Median von ``x`` je Klasse,
+    der korrigierte Wert der Median von ``r``, nach oben monoton gemacht, damit eine höhere
+    Prognose nie zu einem niedrigeren Wert führt.
+
+    @relation(SWR-MLT-038, scope=function)
+    """
+    ok = np.isfinite(x) & np.isfinite(r)
+    out: dict[int, tuple[list[float], list[float]]] = {}
+    for d in np.unique(lead[ok]):
+        rows = ok & (lead == d)
+        xs, rs = x[rows], r[rows]
+        k = min(n_bins, len(xs) // min_rows)
+        if k < 2:
+            continue
+        parts = np.array_split(np.argsort(xs, kind="stable"), k)
+        kx = np.array([np.median(xs[c]) for c in parts])
+        kc = np.maximum.accumulate(np.array([np.median(rs[c]) for c in parts]))
+        keep = np.r_[True, np.diff(kx) > 0]
+        out[int(d)] = (kx[keep].tolist(), (kc - kx)[keep].tolist())
+    return out
 
 
 def blocked_folds(issue_times: pd.Series, k: int) -> np.ndarray:
@@ -570,6 +623,8 @@ class TwoStageModel:
             if self.uses_stage1 and self.cfg.stage2:
                 progress(f"Stufe 1 · {i}/{n1} {t.code} · Out-of-Fold")
                 oof[t.code] = self._oof(t, base, frame)
+                if t.code in self.variant.calibrate_median:
+                    oof[t.code] = self._fit_median_map(self.stage1[t.code], oof[t.code], frame)
         X2 = self._with_stage1(frame.X, oof) if self.uses_stage1 else frame.X
         feats2 = base + (self.stage1_columns() if self.uses_stage1 else [])
         for i, t in enumerate(self.cfg.stage2, 1):
@@ -578,6 +633,21 @@ class TwoStageModel:
                 X2, frame.y[t.code], self._weights(t, frame)
             )
         return self
+
+    def _fit_median_map(self, m: QuantileModel, oof: np.ndarray, frame: FeatureFrame) -> np.ndarray:
+        """Lernt ``m.median_map`` aus den Out-of-Fold-Prognosen und gibt sie korrigiert zurück,
+        damit Stufe 2 mit denselben Werten lernt, die sie später bekommt.
+
+        @relation(SWR-MLT-038, scope=function)
+        """
+        X = frame.X
+        off, sc = m._offset(X), m._scale(X)
+        x = (oof - off) / sc
+        r = (frame.y[m.target].to_numpy(dtype=np.float64) - off) / sc
+        lead = X["lead_day"].to_numpy()
+        m.median_map = fit_median_map(x, r, lead, min_rows=self.cfg.calibration.min_rows)
+        out: np.ndarray = oof + m.median_delta(X, x) * sc
+        return out
 
     def _oof(self, t: StageTarget, base: list[str], frame: FeatureFrame) -> np.ndarray:
         """@relation(SWR-MLT-030, scope=function)"""

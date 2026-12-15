@@ -333,6 +333,16 @@ variants:
     scarcity_weight: 1.0
     requires_weather: true
     train_from: 2021-03-23
+  # Champion mit Korrektur des Wind-Medians je Vorlauftag (in Flauten zu hoch)
+  - name: wetter_frei_gk_skaliert_gefs_momisch_gewichtet_windkal
+    groups: [calendar, lags, capacity, weather, gefs, nachbarn, lastprognose, brennstoffe,
+             marktwerte, grenzkosten, stage1]
+    scale: {da_price_de_lu: gk_niveau}
+    merit_order: misch
+    scarcity_weight: 1.0
+    calibrate_median: [gen_wind_onshore, gen_wind_offshore]
+    requires_weather: true
+    train_from: 2021-03-23
 
 lgbm:
   num_leaves: 63

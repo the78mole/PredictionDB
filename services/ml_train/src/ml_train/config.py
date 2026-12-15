@@ -316,6 +316,10 @@ class Variant(BaseModel):
     #: Grenzen (GW prognostizierte Residuallast), an denen die Kalibrierung der äußeren
     #: Preisquantile zusätzlich je Klasse verschoben wird; leer = nur je Vorlauftag
     calibrate_residual_gw: list[float] = Field(default_factory=list)
+    #: Stufe-1-Ziele, deren Verteilung je Vorlauftag um eine vom prognostizierten Median
+    #: abhängige Korrektur verschoben wird, gelernt aus den Out-of-Fold-Prognosen gegen Ist
+    #: (z. B. Wind, der in Flauten zu hoch liegt); gilt auch für den Eingang der Stufe 2
+    calibrate_median: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _needs_stage1(self) -> Variant:
@@ -330,6 +334,7 @@ class Variant(BaseModel):
                 ("merit_order", self.merit_order != "aus"),
                 ("scarcity_weight", self.scarcity_weight > 0),
                 ("calibrate_residual_gw", bool(self.calibrate_residual_gw)),
+                ("calibrate_median", bool(self.calibrate_median)),
             )
             if on
         ]
@@ -512,6 +517,15 @@ class ModelConfig(BaseModel):
             ]
             if unknown:
                 raise ValueError(f"Variante {v.name!r}: unbekannte Gruppen {unknown}")
+            s1 = {t.code for t in self.stage1}
+            bad = [c for c in v.calibrate_median if c not in s1]
+            if bad:
+                raise ValueError(
+                    f"Variante {v.name!r}: calibrate_median {bad} sind keine Stufe-1-Ziele"
+                )
+            if v.calibrate_median and not self.stage2:
+                # die Korrektur lernt aus den Out-of-Fold-Prognosen, die es nur mit Stufe 2 gibt
+                raise ValueError(f"Variante {v.name!r}: calibrate_median braucht Stufe 2")
         gefs = [v.name for v in self.variants if "gefs" in v.groups]
         if gefs and self.ensemble_weather is None:
             raise ValueError(f"Varianten {gefs}: Gruppe gefs braucht ensemble_weather")

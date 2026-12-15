@@ -405,6 +405,22 @@ RELATIONS:
   VALUE: SYSR-PR-001
 
 [REQUIREMENT]
+UID: SWR-MLT-038
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Korrektur des Medians der Stufe 1
+STATEMENT: >>>
+Für die Stufe-1-Ziele in ``calibrate_median`` muss je Vorlauftag aus den Out-of-Fold-Prognosen
+und den Ist-Werten eine monoton steigende Abbildung des prognostizierten Medians gelernt werden.
+Ihre Verschiebung muss auf alle Quantile des Ziels und auf die Out-of-Fold-Eingänge der Stufe 2
+angewandt werden.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
+
+[REQUIREMENT]
 UID: SWR-MLT-040
 ART: Funktional
 STATUS: Umgesetzt

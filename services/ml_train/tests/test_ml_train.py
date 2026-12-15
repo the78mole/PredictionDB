@@ -1610,6 +1610,70 @@ def test_class_shift_moves_only_its_class() -> None:
     assert width[high].mean() > 2 * width[~high].mean()
 
 
+def test_fit_median_map_is_monotone_and_corrects_low_values() -> None:
+    """@relation(SWR-MLT-038, scope=function)"""
+    from ml_train.models import fit_median_map
+
+    rng = np.random.default_rng(3)
+    x = rng.uniform(0, 1, 4000)
+    # unten zu hoch prognostiziert: Ist nur 60 % der Prognose unter 0,3
+    r = np.where(x < 0.3, 0.6 * x, x) + rng.normal(0, 0.01, len(x))
+    lead = np.r_[np.full(3900, 1), np.full(100, 5)]
+    mp = fit_median_map(x, r, lead, n_bins=20, min_rows=100)
+    # Vorlauftag 5 hat zu wenige Zeilen für zwei Klassen
+    assert set(mp) == {1}
+    xs, ds = (np.asarray(v) for v in mp[1])
+    assert np.all(np.diff(xs) > 0)
+    assert np.all(np.diff(xs + ds) >= 0)
+    assert np.interp(0.1, xs, ds) == pytest.approx(-0.04, abs=0.01)
+    assert abs(np.interp(0.8, xs, ds)) < 0.01
+
+
+def test_calibrate_median_trains_predicts_and_loads(snap, cfg_v2, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    """@relation(SWR-MLT-038, scope=function)"""
+    cfg_v2.lgbm.n_estimators = 20
+    cfg_v2.calibration.min_rows = 50
+    v = cfg_v2.variant("frei_gk_skaliert").model_copy(
+        update={"name": "frei_gk_windkal", "calibrate_median": ["gen_wind_onshore"]}
+    )
+    cfg_v2.variants.append(v)
+    fb = FeatureBuilder(snap, cfg_v2)
+    frame = fb.build([date(2022, 7, 1) + pd.Timedelta(days=i) for i in range(0, 300, 3)])
+    m = TwoStageModel(cfg_v2, v).fit(frame)
+    wind = m.stage1["gen_wind_onshore"]
+    assert wind.median_map and set(wind.median_map) <= set(cfg_v2.issue.lead_days)
+    assert not any(q.median_map for c, q in m.stage1.items() if c != "gen_wind_onshore")
+    test = fb.build([date(2023, 9, 1)])
+    out = m.predict(test)
+    # ohne Korrektur verschiebt sich die ganze Verteilung um denselben Betrag
+    saved, wind.median_map = wind.median_map, {}
+    plain = m.predict(test)["gen_wind_onshore"]
+    wind.median_map = saved
+    diff = (out["gen_wind_onshore"] - plain).to_numpy()
+    assert np.allclose(diff, diff[:, [0]], atol=1e-6)
+    reg = Registry(str(tmp_path), cfg_v2)
+    ver = reg.register(m, {"snapshot_id": "synthetic"}, None, "champion")
+    loaded = reg.load(ver, tmp_path / "cache")
+    assert loaded.stage1["gen_wind_onshore"].median_map == wind.median_map
+    for code in ("gen_wind_onshore", "da_price_de_lu"):
+        pd.testing.assert_frame_equal(out[code], loaded.predict(test)[code])
+
+
+def test_calibrate_median_needs_stage1_targets(cfg_v2) -> None:  # type: ignore[no-untyped-def]
+    """@relation(SWR-MLT-038, scope=function)"""
+    from ml_train.config import ModelConfig
+
+    groups = cfg_v2.variant("frei").groups
+    with pytest.raises(ValueError, match="stage1"):
+        Variant(
+            name="x", groups=[g for g in groups if g != "stage1"], calibrate_median=["gen_solar"]
+        )
+    raw = cfg_v2.model_dump()
+    raw["variants"].append({"name": "x", "groups": groups, "calibrate_median": ["da_price_de_lu"]})
+    with pytest.raises(ValueError, match="keine Stufe-1-Ziele"):
+        ModelConfig.model_validate(raw)
+
+
 def test_score_reports_peak_hours() -> None:
     """@relation(SWR-MLT-049, scope=function)"""
     from ml_train.metrics import add_context, peak_rows, score

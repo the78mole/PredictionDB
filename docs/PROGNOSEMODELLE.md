@@ -230,6 +230,17 @@ zusammenhängende Blöcke (`oof_folds`), trainiert je Block ein P50-Modell auf d
 und nutzt dessen Prognose für den ausgelassenen Block. Im Betrieb kommen die Eingänge aus den
 regulären Stufe-1-Modellen.
 
+**Korrektur des Medians der Stufe 1** (`calibrate_median` je Variante, Liste von Stufe-1-Zielen).
+Die Out-of-Fold-Prognosen zeigen auch, wo ein Stufe-1-Median systematisch daneben liegt. Wind lag
+im Backtest bei D+1–2 und prognostizierten 3–7,5 GW im Mittel 1,0–1,3 GW über dem Ist, im
+Winter 2026 in Flauten noch deutlich mehr ([Analyse](analysen/abweichungen-2026-11-30-bis-12-13/README.md)).
+Je Vorlauftag werden die Out-of-Fold-Zeilen nach ihrer Prognose (im Lernraum, also als
+Kapazitätsfaktor) in bis zu 20 gleich große Klassen mit mindestens `calibration.min_rows` Zeilen
+geteilt. Je Klasse gilt der Median der Ist-Werte als korrigierter Wert, nach oben monoton gemacht;
+dazwischen wird linear gerechnet, außerhalb gilt die Korrektur der Randklasse. Die Korrektur
+verschiebt alle Quantile des Ziels gleich und gilt schon für die Out-of-Fold-Eingänge, mit denen
+Stufe 2 lernt. Die Kalibrierung der äußeren Quantile (unten) setzt danach an.
+
 ```mermaid
 flowchart TB
     subgraph TR["Training"]
