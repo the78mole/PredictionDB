@@ -35,6 +35,9 @@ Beispiele::
     # VM: aktueller Monat live (Bronze 6 Monate, Silber nach GHCR), Historie importieren, Gold
     wx-exchange gefs vm --history-start 2021-03-22T12 --watch 1800 --no-live
 
+    # ICON-EU (DWD, nur ~24 h vorgehalten) je Hauptlauf sichern (Workflow icon-eu.yml)
+    wx-exchange icon-eu publish
+
     # Gold-Pakete und Gewichte der Cluster (Workflows gold-history.yml, mastr-weights.yml)
     wx-exchange gold plan 2021-03-22T12 --runs 0,12,6,18
     wx-exchange gold build 2026-10 0
@@ -75,7 +78,16 @@ from predictiondb_core.db import create_db_engine
 from predictiondb_core.log import configure_logging, get_logger
 from predictiondb_core.s3 import s3_store
 from predictiondb_core.settings import get_settings
-from wx_exchange import cli_energy, cli_gold, gefs, gefs_regions, gefs_vm, idx, snapshot
+from wx_exchange import (
+    cli_energy,
+    cli_gold,
+    cli_icon_eu,
+    gefs,
+    gefs_regions,
+    gefs_vm,
+    idx,
+    snapshot,
+)
 from wx_exchange.importer import Importer
 from wx_exchange.oci import Registry, RegistryError
 from wx_exchange.publish import Publisher, plan
@@ -110,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     _snapshot_parser(sub)
     cli_gold.add_parser(sub)
     cli_energy.add_parser(sub)
+    cli_icon_eu.add_parser(sub)
     gfs = sub.add_parser("gfs", help="NOAA GFS 0,25°")
     gfs.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     gfs.add_argument("--process-config", type=Path, help="Standard: PDB_WX_PROCESS_CONFIG")
@@ -247,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
         return cli_gold.main(args)
     if args.model == "energy":
         return cli_energy.main(args)
+    if args.model == "icon-eu":
+        return cli_icon_eu.main(args)
     config = GfsConfig.from_yaml(args.config)
     timeout = httpx.Timeout(120.0, connect=15.0)
 

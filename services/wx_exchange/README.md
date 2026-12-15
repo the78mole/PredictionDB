@@ -267,6 +267,50 @@ WX_EXCHANGE_USERNAME=… WX_EXCHANGE_TOKEN=… uv run wx-exchange energy build 2
 uv run wx-exchange energy --source smard build 2026 --full
 ```
 
+## ICON-EU sammeln
+
+Der DWD hält ICON-EU auf `opendata.dwd.de` nur rund 24 Stunden vor. Damit eine Historie zum
+Trainieren entsteht, sichert `icon-eu.yml` jeden Hauptlauf (00, 06, 12, 18Z, 120 h) als eigenes
+Paket. Modell und Gold nutzen ICON-EU noch nicht.
+
+```
+icon-eu.yml (03:40, 09:40, 15:40, 21:40 UTC)
+  publish ── Hauptläufe auf dem DWD-Server, die in GHCR fehlen → icon-eu-silver:JJJJ-MM-TT-HHz
+```
+
+- **Quelle:** `https://opendata.dwd.de/weather/nwp/v1/m/icon-eu/p/<FELD>/r/<Lauf>/s/PT<HHH>H00M.grib2`,
+  eine Datei je Feld und Schritt, natives Dreiecksgitter (768.608 Zellen, ca. 6,5 km). Die alten
+  Pfade `weather/nwp/icon-eu/grib/` mit regulärem Gitter gibt es nicht mehr. Ein Hauptlauf ist
+  etwa 3 h 20 min nach Laufzeit vollständig.
+- **Ausschnitt:** Deutschland und alle Nachbarn samt Nord- und Ostsee, 42–58° N, 5° W–24,5° O,
+  83.951 Zellen. Kein Regridding.
+- **Felder:** `U_10M`, `V_10M`, `VMAX_10M`, Wind U/V auf den Modellflächen 72 (≈ 94 m) und 71
+  (≈ 164 m über Grund), `T_2M`, `ASWDIR_S`, `ASWDIFD_S` (Mittel seit Laufbeginn, wie beim DWD),
+  `CLCT`, `H_SNOW`. Schritte: was der DWD liefert, mindestens stündlich bis 78 h und 3-stündlich
+  bis 120 h (Wind 10 m und Strahlung stündlich bis 120 h).
+- **Vollständigkeit:** Fehlen Pflichtschritte, bleibt der Lauf ausstehend und kommt beim nächsten
+  Start dran. Ab 18 h Alter geht er auch unvollständig ins Paket (`org.predictiondb.complete =
+  false`, fehlende Schritte in `run.json`), damit er nicht ganz verloren geht.
+- **Gemessen** (00Z vom 15.12.2026, Cloud-Sandbox): 50 MB je Lauf, gut 3 min. Mit vier Läufen am
+  Tag sind das rund 200 MB am Tag bzw. 73 GB im Jahr.
+
+| Layer | Inhalt |
+|---|---|
+| `grid.npz` | `index` (Zelle im vollen Gitter), `lat`, `lon`, `hsurf`, `fr_land`, `hhl_71` … `hhl_75` |
+| `<FELD>.i16.xz` | `[Schritt, Zelle]` als int16 mit fester Präzision je Feld (Wind 0,1 m/s, T 0,05 K, Strahlung 0,5 W/m², Bewölkung 0,5 %, Schnee 5 mm), entlang der Schritte differenziert, Bytes getrennt, xz |
+| `run.json` | Lauf, Quelle, Lizenz, Gitter-UUID, je Feld Schritte, Form, Präzision und Offset, fehlende Schritte |
+
+Lesen: `wx_exchange.icon_eu.load_run(registry, run)` gibt `run.json` und je Feld ein
+float32-Array `[Schritt, Zelle]` sowie die Gitterarrays (`grid.lat` usw.) zurück. Höhe der
+Modellfläche k über Grund: `(hhl_k + hhl_{k+1}) / 2 - hhl_75`.
+
+Lizenz: DWD Open Data, Quellenvermerk „Deutscher Wetterdienst“, Daten zugeschnitten und kodiert.
+
+```bash
+uv run wx-exchange icon-eu publish --dry-run --limit 1      # nur bauen, Größe melden
+WX_EXCHANGE_USERNAME=… WX_EXCHANGE_TOKEN=… uv run wx-exchange icon-eu publish --hours 0,6
+```
+
 ## Aufruf
 
 ```bash
@@ -280,6 +324,7 @@ uv run wx-exchange gfs import 2021-03-22T12 --runs 0,12 --watch 3600
 | `WX_EXCHANGE_REGISTRY` | `ghcr.io` |
 | `WX_EXCHANGE_REPOSITORY` | `the78mole/predictiondb-data/gfs-0p25-silver` |
 | `WX_EXCHANGE_GEFS_REPOSITORY` | `the78mole/predictiondb-data/gefs-0p5-silver` (nur `gefs`) |
+| `--icon-eu-repository` | `the78mole/predictiondb-data/icon-eu-silver` (nur `icon-eu`) |
 | `WX_EXCHANGE_USERNAME`, `WX_EXCHANGE_TOKEN` | nur zum Schreiben; Lesen geht anonym |
 
 ## Tests

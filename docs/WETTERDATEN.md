@@ -14,8 +14,9 @@ der folgenden Dateien wieder und sind bei Änderungen dort mitzuziehen:
 Silber-Variablen: `services/wx_process/src/wx_process/variables.py`; Gold-Features:
 `services/wx_process/src/wx_process/features.py`; GEFS-Größen: `VARIABLES` und `STATS` in
 `services/wx_exchange/src/wx_exchange/gefs.py` bzw. `gefs_vm.py`; Regionen:
-`config/gefs/regions_v2.json.gz`. Weitere Modelle aus [ARCHITEKTUR.md](ARCHITEKTUR.md) 3.1
-(ECMWF, ICON, …) sind noch nicht angebunden.
+`config/gefs/regions_v2.json.gz`. ICON-EU wird seit 2026-12 nur gesammelt (Abschnitt 5), nicht
+verarbeitet. Weitere Modelle aus [ARCHITEKTUR.md](ARCHITEKTUR.md) 3.1 (ECMWF, …) sind noch nicht
+angebunden.
 
 ## 1. Überblick
 
@@ -242,3 +243,13 @@ wie `t2m_mean` oder `wind_cf_p90`, Aggregation `ensemble`, Region `gefs:<code>`,
 aus NCAR GDEX d084001: gleiche Quelle `gfs_0p25`, gleicher Ausschnitt und dieselben 22 Felder,
 aber nur 0–240 h dreistündlich und 252–384 h zwölfstündlich (93 Schritte). Diese Historie wird
 seit 2026-10-29 nicht mehr aufgebaut; der Code bleibt vorerst im Repo.
+
+## 5. Nur gesammelt: ICON-EU
+
+Seit 2026-12-15 sichert der Workflow `icon-eu.yml` jeden Hauptlauf (00, 06, 12, 18Z, 120 h) von
+ICON-EU als Paket `ghcr.io/the78mole/predictiondb-data/icon-eu-silver:JJJJ-MM-TT-HHz`, weil der
+DWD die Läufe nur rund 24 h vorhält. Natives Dreiecksgitter, 83.951 Zellen in 42–58° N,
+5° W–24,5° O; Wind 10 m, Böen, Wind auf den Modellflächen 72 (≈ 94 m) und 71 (≈ 164 m),
+Direkt- und Diffusstrahlung, Bewölkung, 2-m-Temperatur, Schneehöhe; etwa 50 MB je Lauf. Weder
+Datenbank noch Gold noch Modell nutzen die Daten bisher. Aufbau und Kodierung:
+[services/wx_exchange/README.md](../services/wx_exchange/README.md#icon-eu-sammeln).
