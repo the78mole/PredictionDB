@@ -1,0 +1,65 @@
+{
+ "job": "abweichungen-2026-11-30-bis-12-13",
+ "job_sha256": "37bbba834285f2780fb54da72dba28fefd27a94cbc2c7e57e5179f1287a6b556",
+ "git_commit": "f9f4c27721e25ca9b84c09369829e46bd623fac4",
+ "gestartet": "2026-12-14T18:42:53+00:00",
+ "beendet": "2026-12-14T18:42:57+00:00",
+ "liefertage": [
+  "2026-11-30",
+  "2026-12-13"
+ ],
+ "zeitraum_smard": [
+  "2026-10-01 00:00:00+02:00",
+  "2026-12-13 23:00:00+01:00"
+ ],
+ "stunden_smard": 1777,
+ "fehlende_stunden_liefertage": {
+  "preis": 0,
+  "last": 0,
+  "wind_onshore": 0,
+  "wind_offshore": 0,
+  "pv": 0,
+  "residuallast": 0,
+  "last_prognose": 0,
+  "wind_onshore_prognose": 0,
+  "wind_offshore_prognose": 0,
+  "pv_prognose": 0
+ },
+ "stunden_prognose": 672,
+ "ausgaben_ghcr": {
+  "2026-11-23": "sha256:5741801b69ab2b7f3ba77ed7b831bb89672da1efd1f8222b9c7b6cc5275b9506",
+  "2026-11-24": "sha256:710f61ccdadfae2bfc7fe5766d3f5ab5358a735a4909bdfd1301c5eeb6a47fa6",
+  "2026-11-25": "sha256:a8f168c66731363194124f40352b63e413b54b2995b200b018b8640f8e252f46",
+  "2026-11-26": "sha256:7829896b17b7ded2eafb5199b31f5b7f0c63bad0b4b8aa4808b77c8b6ee084ea",
+  "2026-11-27": "sha256:b04e54e6dcd266e65d88e16416f2b8ca22f9e7f3a8f018015883cdae1f829777",
+  "2026-11-28": "sha256:1ed7233334b4e37df177453a1df76db1032b0bc21caa7cb17d40f69fae542ccd",
+  "2026-11-29": "sha256:1172c6f7868bcc5e1403d43b944de1cd53bef1b5c2e88298df9f3b26dbe1b877",
+  "2026-11-30": "sha256:591fb93061ebf905263faa10fbd15e6ce6ae8266fb92d4ec0419bb3bc184ff9a",
+  "2026-12-01": "sha256:a88076cea47f0f1aad00d84aed771d9ab488f346b14b66ae18b0aad0f2be9a1c",
+  "2026-12-02": "sha256:cef2f9fccb946ecd6ea6afc9c2e0a1968d141517a3e95553dfc11967e670ee7c",
+  "2026-12-03": "sha256:cde0e8063aac15e6b6342c4657f84a00c6854698063fdf1db9b5c7f58f76d6e4",
+  "2026-12-04": "sha256:1fc95bf4a1f32a02fe0be89eec42755bcaea8428c7989458aad6d850911620b7",
+  "2026-12-05": "sha256:cebe25b66d714828bfe3cae89e269701f0c44e5c395771dc950dcde4074f24e8",
+  "2026-12-06": "sha256:0702242e4f05c19061ba72c5ac6bd0422654a669e52a8c65fc56f02510f4b905",
+  "2026-12-07": "sha256:893fab46018652c08e0eba7bd8e11bce3982332b6a487511eb8558a865add8fd",
+  "2026-12-08": "sha256:06861ad661d09b0107969bcca47036c6c554d7e8da6d373b2c87d59298f34fdb",
+  "2026-12-09": "sha256:95656defbd3e59068dca938f5ec269595e6caba33e3c7c697f21cbc4368cf207",
+  "2026-12-10": "sha256:03adda2852ee91f08002dbb9f3ff9169b712376a93bae6d7e0a45bda98e1aef5",
+  "2026-12-11": "sha256:2cd433a5ed39beca5b335450ebff97dbb72728e8fa023342b930a4c3c92ade12"
+ },
+ "modelle": [
+  "de_lu_v2-wetter_frei_gk_skaliert_gefs-202611201747-eaf869",
+  "de_lu_v2-wetter_frei_gk_skaliert_gefs_momisch_gewichtet-202612041015-805e0a"
+ ],
+ "stunden_wind_klassen": 456,
+ "tage_regression": 40,
+ "regression_preis_je_gw": 3.893,
+ "regression_achse": 84.9,
+ "annahmen": [
+  "Echte Preisprognose für Tag X ist die Ausgabe X-2 (X-1 enthält das Auktionsergebnis)",
+  "Band P10-P90 im Tagesmittel = Mittel der stündlichen Quantile, kein Quantil des Tagesmittels; Trefferquote je Stunde",
+  "gk_niveau nachgerechnet mit SMARD-Ist-Residuallast 4359, Fensterende 11 UTC am Ausgabetag (Ausgabe 13 UTC - actual_delay_h 2 h, wie dataset._known_until); Gegenrechnung mit unveränderter Quartilschwelle, nur Stunden vom 03./04.12. entfernt",
+  "Umskalierung P50 x gk_ohne/gk ist eine Näherung: das Modell sieht gk_niveau auch als Merkmal (14/28/56 Tage) und im Mischbezug; kein Neulauf des Modells",
+  "Residuallastanteil mit linearer Steigung der Tagesmittel seit 01.11. ohne 03./04.12.; oberhalb ~55 GW ist der Preis steiler, dort unterschätzt der Anteil"
+ ]
+}

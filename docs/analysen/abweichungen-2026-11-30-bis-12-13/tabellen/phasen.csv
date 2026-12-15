@@ -1,0 +1,4 @@
+phase,tage,preis_ist,preis_d2,bias_preis_d2,mae_tagesmittel_d2,bias_preis_d3,bias_last_d2,bias_last_uenb,bias_wind_d2,bias_wind_uenb,bias_pv_d2,bias_rl_d2,anteil_residuallast,anteil_niveau,rest
+Flaute 30.11.-08.12.,9,322.64,289.17,-33.47,64.73,-35.16,-2.19,-3.67,3.1,1.09,0.99,-6.28,-24.46,10.18,-19.2
+windig 09.12.-13.12.,5,177.6,221.81,44.21,44.21,60.18,0.8,-0.26,-0.84,-0.78,0.09,1.55,6.05,23.98,14.18
+alle 14 Tage,14,270.84,265.11,-5.73,57.4,-1.11,-1.12,-2.46,1.69,0.42,0.67,-3.48,-13.56,15.11,-7.28
