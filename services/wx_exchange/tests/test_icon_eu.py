@@ -198,3 +198,24 @@ def test_hourly_fields_need_all_steps() -> None:
     source = FakeSource([RUN], gaps={"U_10M": {100}, "T_2M": {100}})
     res = publisher(fake, source, RUN + timedelta(hours=4)).publish()
     assert res[0].status == "pending" and res[0].missing == {"U_10M": [100]}
+
+
+def test_dwd_retries_connect_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ein kurzer Ausfall beim DWD bricht die Verzeichnisliste nicht ab.
+
+    @relation(SWR-WXX-090, scope=function)
+    """
+    waits: list[float] = []
+    monkeypatch.setattr(icon_eu.time, "sleep", waits.append)
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls <= 3:
+            raise httpx.ConnectTimeout("timed out", request=request)
+        return httpx.Response(200, text='<a href="2026-12-15T00%3A00/">x</a>')
+
+    src = icon_eu.DwdSource(httpx.Client(transport=httpx.MockTransport(handler)))
+    assert src.runs() == [RUN]
+    assert waits == list(icon_eu.RETRY_WAITS[:3])
