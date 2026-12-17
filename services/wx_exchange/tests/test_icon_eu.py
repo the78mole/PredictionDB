@@ -206,7 +206,7 @@ def test_dwd_retries_connect_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     @relation(SWR-WXX-090, scope=function)
     """
     waits: list[float] = []
-    monkeypatch.setattr(icon_eu.time, "sleep", waits.append)
+    monkeypatch.setattr("wx_exchange.icon_eu.time.sleep", waits.append)
     calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
