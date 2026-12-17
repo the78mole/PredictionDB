@@ -73,8 +73,10 @@ HOURLY_STEPS = tuple(range(0, 121))
 #: höchstens so viele Downloads gleichzeitig (DWD-Server, eine Datei je Feld und Schritt)
 DOWNLOADS = 16
 INT16_MISSING = -32768
-#: Wartezeiten zwischen Wiederholungen beim DWD (Sekunden)
-RETRY_WAITS = (5.0, 20.0)
+#: Wartezeiten zwischen Wiederholungen beim DWD (Sekunden). Zusammen gut 9 min, damit ein
+#: kurzer Ausfall von opendata.dwd.de (17.12.2026 21:41 UTC: Verbindungsaufbau rund eine Minute
+#: lang gescheitert) nicht den ganzen Lauf abbricht.
+RETRY_WAITS = (5.0, 20.0, 60.0, 180.0, 300.0)
 _INT16_MAX = 32767
 
 
