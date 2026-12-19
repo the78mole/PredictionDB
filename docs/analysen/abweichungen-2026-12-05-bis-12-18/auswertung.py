@@ -46,7 +46,7 @@ ZEITRAEUME = [
 ]
 RASTER_N = [3, 5, 7, 10, 14, 21]
 RASTER_ALPHA = [0.25, 0.5, 0.75, 1.0]
-WAHL = {"N": 14, "alpha": 0.75, "art": "median"}
+WAHL_N, WAHL_ALPHA, WAHL_ART = 14, 0.75, "median"  # gewählte Korrektur
 FARBE = {"ist": "#191919", "modell": "#257de0", "korr": "#00b894", "rl": "#f47230"}
 
 
@@ -54,8 +54,11 @@ def sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+RL_NAMEN = [f"{a}-{b}" for a, b in zip(RL_KLASSEN[:-1], RL_KLASSEN[1:], strict=True)]
+
+
 def klasse(s: pd.Series) -> pd.Series:
-    return pd.cut(s, RL_KLASSEN).astype(str)
+    return pd.cut(s, RL_KLASSEN, labels=RL_NAMEN).astype(str)
 
 
 def korrektur(fehler: pd.Series, n: int, alpha: float, art: str) -> pd.Series:
@@ -117,8 +120,10 @@ def live_laden(
             zz = pages_ziel(d, z)
             if not zz.empty:
                 gw[n] = zz["p50"] / 1e3
-        df = p.join(pd.DataFrame(gw))
+        # fehlt ein Ziel in einer Ausgabe, bleibt die Modell-Residuallast dort leer
+        df = p.join(pd.DataFrame(gw).reindex(columns=["last", "won", "woff", "pv"]))
         df["rl_modell"] = df["last"] - df.won - df.woff - df.pv
+        df = df.drop(columns=["last", "won", "woff", "pv"])
         df["itag"] = pd.Timestamp(k)
         teile.append(df)
     st = pd.concat(teile)
@@ -256,8 +261,8 @@ def main() -> None:
     rt = pd.DataFrame(raster)
     rt.round(3).to_csv(TAB / "backtest_korrektur.csv", index=False)
 
-    kw = korrektur(fehler_add, WAHL["N"], WAHL["alpha"], WAHL["art"])
-    xb = anwenden(p, kw, WAHL["art"])
+    kw = korrektur(fehler_add, WAHL_N, WAHL_ALPHA, WAHL_ART)
+    xb = anwenden(p, kw, WAHL_ART)
     zus = []
     for fn, (a, b) in fenster.items():
         y = xb[(xb.tag >= a) & (xb.tag <= b)]
@@ -277,8 +282,8 @@ def main() -> None:
 
     # ---- dieselbe Korrektur live ----------------------------------------------------------
     lt2 = st[st.vorlauf == 2].groupby("tag").agg(q50=("q50", "mean"), ist=("actual", "mean"))
-    kl_live = korrektur(lt2.q50 - lt2.ist, WAHL["N"], WAHL["alpha"], WAHL["art"])
-    xl = anwenden(st, kl_live, WAHL["art"])
+    kl_live = korrektur(lt2.q50 - lt2.ist, WAHL_N, WAHL_ALPHA, WAHL_ART)
+    xl = anwenden(st, kl_live, WAHL_ART)
     xl = xl[(xl.tag >= von) & (xl.tag <= bis) & xl.vorlauf.between(2, 7)]
     for lead, g in (("D+2", xl[xl.vorlauf == 2]), ("D+2..7", xl)):
         for s, name in (("", "roh"), ("_k", "korrigiert")):
@@ -312,7 +317,7 @@ def main() -> None:
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    mitten = {f"({a}, {b}]": (a + b) / 2 for a, b in zip(RL_KLASSEN[:-1], RL_KLASSEN[1:], strict=True)}
+    mitten = {n: (a + b) / 2 for n, a, b in zip(RL_NAMEN, RL_KLASSEN[:-1], RL_KLASSEN[1:], strict=True)}
     for reihe, g in prt.groupby("reihe", sort=False):
         g = g[g.stunden >= 10]
         stil = "--" if str(reihe).startswith("Modell") else "-"
@@ -362,7 +367,7 @@ def main() -> None:
         "backtest_lauf": bt["lauf"],
         "backtest_stunden": len(p),
         "backtest_liefertage": [str(p.tag.min().date()), str(p.tag.max().date())],
-        "korrektur_gewaehlt": WAHL,
+        "korrektur_gewaehlt": {"N": WAHL_N, "alpha": WAHL_ALPHA, "art": WAHL_ART},
         "annahmen": [
             "Echte Preisprognose für Tag X ist die Ausgabe X-2 (X-1 enthält das Auktionsergebnis)",
             "Backtest: jede Ausgabe (2, 8, 14 oder 20 UTC je Tag) mit lead_day 2..7; Korrektur am "
