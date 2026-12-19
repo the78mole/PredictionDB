@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import subprocess
 from datetime import UTC, datetime
@@ -54,7 +55,7 @@ def sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-RL_NAMEN = [f"{a}-{b}" for a, b in zip(RL_KLASSEN[:-1], RL_KLASSEN[1:], strict=True)]
+RL_NAMEN = [f"{a}-{b}" for a, b in itertools.pairwise(RL_KLASSEN)]
 
 
 def klasse(s: pd.Series) -> pd.Series:
@@ -99,7 +100,9 @@ def kennzahlen(y: pd.DataFrame, s: str) -> dict[str, float]:
         "mae": float(e.abs().mean()),
         "mae_top5": float(e[hi].abs().mean()),
         "mae_low5": float(e[lo].abs().mean()),
-        "abdeckung_p10_p90": float(((y.actual >= y["q10" + s]) & (y.actual <= y["q90" + s])).mean()),
+        "abdeckung_p10_p90": float(
+            ((y.actual >= y["q10" + s]) & (y.actual <= y["q90" + s])).mean()
+        ),
         "pinball": pinball(y, s),
     }
 
@@ -115,8 +118,12 @@ def live_laden(
         modelle.add(str(d["model"]["version"]))
         p = pages_ziel(d, "da_price_de_lu").rename(columns=lambda c: c.replace("p", "q"))
         gw = {}
-        for n, z in (("last", "load_actual"), ("won", "gen_wind_onshore"),
-                     ("woff", "gen_wind_offshore"), ("pv", "gen_solar")):
+        for n, z in (
+            ("last", "load_actual"),
+            ("won", "gen_wind_onshore"),
+            ("woff", "gen_wind_offshore"),
+            ("pv", "gen_solar"),
+        ):
             zz = pages_ziel(d, z)
             if not zz.empty:
                 gw[n] = zz["p50"] / 1e3
@@ -163,7 +170,9 @@ def main() -> None:
     h["wind"] = h.wind_onshore + h.wind_offshore
 
     # ---- Live-Prognosen -----------------------------------------------------------------
-    st, digests, modelle = live_laden(cache, str(inp["ausgaben"]["von"]), str(inp["ausgaben"]["bis"]))
+    st, digests, modelle = live_laden(
+        cache, str(inp["ausgaben"]["von"]), str(inp["ausgaben"]["bis"])
+    )
     st = st.join(h[["preis", "rl", "wind", "last", "pv"]].rename(columns={"preis": "actual"}))
     st = st.dropna(subset=["actual"])
     st["fehler"] = st.q50 - st.actual
@@ -172,13 +181,21 @@ def main() -> None:
     # Vorlauf
     vl = []
     for v, g in w.groupby("vorlauf"):
-        vl.append({"vorlauf": v, "tage": g.tag.nunique(), "stunden": len(g),
-                   "ist": g.actual.mean(), "p50": g.q50.mean(), "bias": g.fehler.mean(),
-                   "mae": g.fehler.abs().mean(),
-                   "anteil_ist_unter_p50": (g.actual < g.q50).mean(),
-                   "anteil_unter_p10": (g.actual < g.q10).mean(),
-                   "anteil_im_band": ((g.actual >= g.q10) & (g.actual <= g.q90)).mean(),
-                   "anteil_ueber_p90": (g.actual > g.q90).mean()})
+        vl.append(
+            {
+                "vorlauf": v,
+                "tage": g.tag.nunique(),
+                "stunden": len(g),
+                "ist": g.actual.mean(),
+                "p50": g.q50.mean(),
+                "bias": g.fehler.mean(),
+                "mae": g.fehler.abs().mean(),
+                "anteil_ist_unter_p50": (g.actual < g.q50).mean(),
+                "anteil_unter_p10": (g.actual < g.q10).mean(),
+                "anteil_im_band": ((g.actual >= g.q10) & (g.actual <= g.q90)).mean(),
+                "anteil_ueber_p90": (g.actual > g.q90).mean(),
+            }
+        )
     vorlauf = pd.DataFrame(vl).set_index("vorlauf")
     vorlauf.round(3).to_csv(TAB / "vorlauf.csv")
 
@@ -193,10 +210,9 @@ def main() -> None:
             schwelle = x.residuallast.quantile(GK_QUANTIL)
             z[f"gk_niveau_{tage}d"] = x[x.residuallast >= schwelle].preis.median()
             z[f"preismittel_{tage}d"] = x.preis.mean()
-        z["rl_schwelle_14d_gw"] = (
-            h[(h.index >= ende - pd.Timedelta(days=14)) & (h.index < ende)]
-            .residuallast.quantile(GK_QUANTIL)
-        )
+        z["rl_schwelle_14d_gw"] = h[
+            (h.index >= ende - pd.Timedelta(days=14)) & (h.index < ende)
+        ].residuallast.quantile(GK_QUANTIL)
         gk.append(z)
     gkt = pd.DataFrame(gk).set_index("ausgabe")
     gkt.round(1).to_csv(TAB / "grenzkosten.csv")
@@ -204,9 +220,15 @@ def main() -> None:
     # Tageswerte D+2
     d2 = w[w.vorlauf == 2]
     tw = d2.groupby("tag").agg(
-        ist=("actual", "mean"), p50=("q50", "mean"), p10=("q10", "mean"), p90=("q90", "mean"),
-        rl_ist=("rl", "mean"), rl_modell=("rl_modell", "mean"),
-        wind_ist=("wind", "mean"), last_ist=("last", "mean"))
+        ist=("actual", "mean"),
+        p50=("q50", "mean"),
+        p10=("q10", "mean"),
+        p90=("q90", "mean"),
+        rl_ist=("rl", "mean"),
+        rl_modell=("rl_modell", "mean"),
+        wind_ist=("wind", "mean"),
+        last_ist=("last", "mean"),
+    )
     tw["fehler"] = tw.p50 - tw.ist
     tw["rl_fehler"] = tw.rl_modell - tw.rl_ist
     tw["stunden_unter_p10"] = d2.groupby("tag").apply(lambda g: int((g.actual < g.q10).sum()))
@@ -221,22 +243,37 @@ def main() -> None:
     for name, a, b in ZEITRAEUME:
         x = h[(h.index >= pd.Timestamp(a, tz=TZ)) & (h.index < pd.Timestamp(b, tz=TZ))]
         for kl, g in x.groupby(klasse(x.rl)):
-            pr.append({"reihe": f"Ist {name}", "rl_klasse_gw": kl, "stunden": len(g),
-                       "preis_median": g.preis.median()})
-    for name, a, b in (("vor 09.12.", "2026-11-24", "2026-12-09"),
-                       ("ab 09.12.", "2026-12-09", "2026-12-19")):
+            pr.append(
+                {
+                    "reihe": f"Ist {name}",
+                    "rl_klasse_gw": kl,
+                    "stunden": len(g),
+                    "preis_median": g.preis.median(),
+                }
+            )
+    for name, a, b in (
+        ("vor 09.12.", "2026-11-24", "2026-12-09"),
+        ("ab 09.12.", "2026-12-09", "2026-12-19"),
+    ):
         x = st[(st.tag >= a) & (st.tag < b) & st.vorlauf.between(2, 4)]
         for kl, g in x.groupby(klasse(x.rl_modell)):
-            pr.append({"reihe": f"Modell D+2..4 {name}", "rl_klasse_gw": kl, "stunden": len(g),
-                       "preis_median": g.q50.median()})
+            pr.append(
+                {
+                    "reihe": f"Modell D+2..4 {name}",
+                    "rl_klasse_gw": kl,
+                    "stunden": len(g),
+                    "preis_median": g.q50.median(),
+                }
+            )
     prt = pd.DataFrame(pr)
     prt = prt[prt.rl_klasse_gw != "nan"]
     prt.round(1).to_csv(TAB / "preis_je_residuallast.csv", index=False)
 
     # ---- Backtest -----------------------------------------------------------------------
     bt = inp["backtest"]
-    p = pd.read_parquet(args.backtest, filters=[("target", "=", "da_price_de_lu"),
-                                                 ("method", "=", bt["methode"])])
+    p = pd.read_parquet(
+        args.backtest, filters=[("target", "=", "da_price_de_lu"), ("method", "=", bt["methode"])]
+    )
     p["tag"] = pd.to_datetime(p.ts.dt.tz_convert(TZ).dt.date)
     p["itag"] = pd.to_datetime(p.issue_time.dt.tz_convert(TZ).dt.date)
     p = p[p.lead_day.between(2, 7)]
@@ -255,9 +292,18 @@ def main() -> None:
                     for lead, g in (("D+2", y[y.lead_day == 2]), ("D+2..7", y)):
                         m0 = (g.q50 - g.actual).abs().mean()
                         m1 = (g.q50_k - g.actual).abs().mean()
-                        raster.append({"art": art, "N": n, "alpha": alpha, "fenster": fn,
-                                       "vorlauf": lead, "mae_roh": m0, "mae_korr": m1,
-                                       "mae_aenderung_proz": (m1 / m0 - 1) * 100})
+                        raster.append(
+                            {
+                                "art": art,
+                                "N": n,
+                                "alpha": alpha,
+                                "fenster": fn,
+                                "vorlauf": lead,
+                                "mae_roh": m0,
+                                "mae_korr": m1,
+                                "mae_aenderung_proz": (m1 / m0 - 1) * 100,
+                            }
+                        )
     rt = pd.DataFrame(raster)
     rt.round(3).to_csv(TAB / "backtest_korrektur.csv", index=False)
 
@@ -268,15 +314,28 @@ def main() -> None:
         y = xb[(xb.tag >= a) & (xb.tag <= b)]
         for lead, g in (("D+2", y[y.lead_day == 2]), ("D+2..7", y)):
             for s, name in (("", "roh"), ("_k", "korrigiert")):
-                zus.append({"quelle": "backtest", "fenster": fn, "vorlauf": lead,
-                            "variante": name, "stunden": len(g), **kennzahlen(g, s)})
+                zus.append(
+                    {
+                        "quelle": "backtest",
+                        "fenster": fn,
+                        "vorlauf": lead,
+                        "variante": name,
+                        "stunden": len(g),
+                        **kennzahlen(g, s),
+                    }
+                )
     g2 = xb[xb.lead_day == 2]
     mon = g2.groupby(g2.tag.dt.strftime("%Y-%m")).apply(
-        lambda z: pd.Series({"bias_roh": (z.q50 - z.actual).mean(),
-                             "bias_korr": (z.q50_k - z.actual).mean(),
-                             "mae_roh": (z.q50 - z.actual).abs().mean(),
-                             "mae_korr": (z.q50_k - z.actual).abs().mean(),
-                             "ist": z.actual.mean()}))
+        lambda z: pd.Series(
+            {
+                "bias_roh": (z.q50 - z.actual).mean(),
+                "bias_korr": (z.q50_k - z.actual).mean(),
+                "mae_roh": (z.q50 - z.actual).abs().mean(),
+                "mae_korr": (z.q50_k - z.actual).abs().mean(),
+                "ist": z.actual.mean(),
+            }
+        )
+    )
     mon.index.name = "monat"
     mon.round(2).to_csv(TAB / "backtest_monate.csv")
 
@@ -287,21 +346,31 @@ def main() -> None:
     xl = xl[(xl.tag >= von) & (xl.tag <= bis) & xl.vorlauf.between(2, 7)]
     for lead, g in (("D+2", xl[xl.vorlauf == 2]), ("D+2..7", xl)):
         for s, name in (("", "roh"), ("_k", "korrigiert")):
-            zus.append({"quelle": "live", "fenster": f"{von}..{bis}", "vorlauf": lead,
-                        "variante": name, "stunden": len(g), **kennzahlen(g, s)})
+            zus.append(
+                {
+                    "quelle": "live",
+                    "fenster": f"{von}..{bis}",
+                    "vorlauf": lead,
+                    "variante": name,
+                    "stunden": len(g),
+                    **kennzahlen(g, s),
+                }
+            )
     pd.DataFrame(zus).round(3).to_csv(TAB / "zusammenfassung.csv", index=False)
     lk = pd.DataFrame({"korrektur_eur_mwh": kl_live})
     lk.index = lk.index.strftime("%Y-%m-%d")
     lk.index.name = "ausgabetag"
-    lk = lk.loc[str(inp["ausgaben"]["von"]):bis]
+    lk = lk.loc[str(inp["ausgaben"]["von"]) : bis]
     lk.round(2).to_csv(TAB / "live_korrektur.csv")
 
     # ---- Grafiken -----------------------------------------------------------------------
-    fig, ax = plt.subplots(2, 1, figsize=(10, 6.5), sharex=True,
-                           gridspec_kw={"height_ratios": [2, 1]})
+    fig, ax = plt.subplots(
+        2, 1, figsize=(10, 6.5), sharex=True, gridspec_kw={"height_ratios": [2, 1]}
+    )
     x_t = pd.to_datetime(tw.index)
-    ax[0].fill_between(x_t, tw.p10, tw.p90, color=FARBE["modell"], alpha=0.15,
-                       label="P10–P90 (Mittel der Stunden)")
+    ax[0].fill_between(
+        x_t, tw.p10, tw.p90, color=FARBE["modell"], alpha=0.15, label="P10-P90 (Mittel der Stunden)"
+    )
     ax[0].plot(x_t, tw.p50, "o-", color=FARBE["modell"], label="Prognose D+2 (P50)")
     ax[0].plot(x_t, tw.ist, "o-", color=FARBE["ist"], label="Ist")
     ax[0].plot(x_t, tw.gk_niveau_ausgabe, "--", color=FARBE["rl"], label="gk_niveau der Ausgabe")
@@ -310,19 +379,21 @@ def main() -> None:
     ax[0].set_title("Day-Ahead-Preis DE-LU: Champion D+2 gegen Ist")
     ax[1].bar(x_t, tw.rl_fehler, color=FARBE["rl"], width=0.7)
     ax[1].axhline(0, color="#888", lw=0.8)
-    ax[1].set_ylabel("Residuallast\nModell − Ist (GW)")
+    ax[1].set_ylabel("Residuallast\nModell - Ist (GW)")
     ax[1].xaxis.set_major_formatter(mdates.DateFormatter("%d.%m."))
     fig.tight_layout()
     fig.savefig(GRA / "tageswerte.png", dpi=150)
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    mitten = {n: (a + b) / 2 for n, a, b in zip(RL_NAMEN, RL_KLASSEN[:-1], RL_KLASSEN[1:], strict=True)}
+    mitten = {
+        n: (a + b) / 2 for n, a, b in zip(RL_NAMEN, RL_KLASSEN[:-1], RL_KLASSEN[1:], strict=True)
+    }
     for reihe, g in prt.groupby("reihe", sort=False):
         g = g[g.stunden >= 10]
         stil = "--" if str(reihe).startswith("Modell") else "-"
         ax.plot(g.rl_klasse_gw.map(mitten), g.preis_median, stil, marker="o", label=str(reihe))
-    ax.set_xlabel("Residuallast (Last − Wind − PV), GW, Klassenmitte")
+    ax.set_xlabel("Residuallast (Last - Wind - PV), GW, Klassenmitte")
     ax.set_ylabel("Median Preis bzw. P50, EUR/MWh")
     ax.set_title("Preis je Residuallast: Markt fiel ab 09.12., Modell stieg")
     ax.legend(fontsize=8)
@@ -333,11 +404,16 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(10, 4))
     mx = pd.to_datetime(mon.index)
     ax.bar(mx - pd.Timedelta(days=6), mon.bias_roh, width=12, color=FARBE["modell"], label="roh")
-    ax.bar(mx + pd.Timedelta(days=6), mon.bias_korr, width=12, color=FARBE["korr"],
-           label="mit Bias-Korrektur (14 Tage, 75 %)")
+    ax.bar(
+        mx + pd.Timedelta(days=6),
+        mon.bias_korr,
+        width=12,
+        color=FARBE["korr"],
+        label="mit Bias-Korrektur (14 Tage, 75 %)",
+    )
     ax.axhline(0, color="#888", lw=0.8)
     ax.set_ylabel("Bias D+2, EUR/MWh")
-    ax.set_title("Backtest Champion: Monatsbias D+2 (Modell − Ist)")
+    ax.set_title("Backtest Champion: Monatsbias D+2 (Modell - Ist)")
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(GRA / "backtest_monate.png", dpi=150)
@@ -357,8 +433,12 @@ def main() -> None:
         "zeitraum_smard": [str(h.index.min()), str(h.index.max())],
         "stunden_smard": len(h),
         "fehlende_preisstunden_liefertage": int(
-            h.preis[(h.index >= pd.Timestamp(von, tz=TZ))
-                    & (h.index < pd.Timestamp(bis, tz=TZ) + pd.Timedelta(days=1))].isna().sum()
+            h.preis[
+                (h.index >= pd.Timestamp(von, tz=TZ))
+                & (h.index < pd.Timestamp(bis, tz=TZ) + pd.Timedelta(days=1))
+            ]
+            .isna()
+            .sum()
         ),
         "stunden_prognose_live": len(st),
         "ausgaben_ghcr": {k: digests[k] for k in sorted(digests)},
@@ -382,8 +462,9 @@ def main() -> None:
     print(vorlauf.round(2).head(6).to_string())
     print(tw.round(1).to_string())
     print(pd.DataFrame(zus).round(2).to_string())
-    sel = rt[(rt.vorlauf == "D+2")].pivot_table(index=["art", "N", "alpha"], columns="fenster",
-                                                values="mae_aenderung_proz")
+    sel = rt[(rt.vorlauf == "D+2")].pivot_table(
+        index=["art", "N", "alpha"], columns="fenster", values="mae_aenderung_proz"
+    )
     print(sel.round(1).sort_values("roll24").head(8).to_string())
 
 
