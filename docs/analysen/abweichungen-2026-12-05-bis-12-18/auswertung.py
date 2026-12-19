@@ -41,7 +41,7 @@ GK_QUANTIL = 0.75  # wie ml_train HIGH_Q
 RL_KLASSEN = [0, 20, 30, 40, 50, 60, 80]
 ZEITRAEUME = [
     ("Oktober", "2026-10-01", "2026-11-01"),
-    ("November", "2026-11-01", "2026-11-30"),
+    ("01.-29.11.", "2026-11-01", "2026-11-30"),
     ("30.11.-08.12.", "2026-11-30", "2026-12-09"),
     ("09.-18.12.", "2026-12-09", "2026-12-19"),
 ]
@@ -126,7 +126,8 @@ def live_laden(
         ):
             zz = pages_ziel(d, z)
             if not zz.empty:
-                gw[n] = zz["p50"] / 1e3
+                p50 = zz["p50"].clip(lower=0.0) if n == "pv" else zz["p50"]  # PV-P50 teils < 0
+                gw[n] = p50 / 1e3
         # fehlt ein Ziel in einer Ausgabe, bleibt die Modell-Residuallast dort leer
         df = p.join(pd.DataFrame(gw).reindex(columns=["last", "won", "woff", "pv"]))
         df["rl_modell"] = df["last"] - df.won - df.woff - df.pv
@@ -307,6 +308,27 @@ def main() -> None:
     rt = pd.DataFrame(raster)
     rt.round(3).to_csv(TAB / "backtest_korrektur.csv", index=False)
 
+    # Auswahl außerhalb der Stichprobe: Raster auf 2024 wählen, 2025-01..2026-11 bewerten
+    aus_von, aus_bis = (str(v) for v in bt["auswahl"]["waehlen"])
+    test_von, test_bis = (str(v) for v in bt["auswahl"]["testen"])
+    auswahl = []
+    for art in ("median", "mittel"):
+        for n in RASTER_N:
+            for alpha in RASTER_ALPHA:
+                x = anwenden(p, korrektur(fehler_add, n, alpha, art), art)
+                z: dict[str, Any] = {"art": art, "N": n, "alpha": alpha}
+                for name, a, b in (("waehlen", aus_von, aus_bis), ("testen", test_von, test_bis)):
+                    y = x[(x.tag >= a) & (x.tag <= b)]
+                    for lead, g in (("d2", y[y.lead_day == 2]), ("d2_7", y)):
+                        m0 = (g.q50 - g.actual).abs().mean()
+                        z[f"{name}_{lead}_proz"] = (
+                            (g.q50_k - g.actual).abs().mean() / m0 - 1
+                        ) * 100
+                auswahl.append(z)
+    at = pd.DataFrame(auswahl).sort_values("waehlen_d2_proz")
+    at["rang_waehlen"] = range(1, len(at) + 1)
+    at.round(2).to_csv(TAB / "backtest_auswahl.csv", index=False)
+
     kw = korrektur(fehler_add, WAHL_N, WAHL_ALPHA, WAHL_ART)
     xb = anwenden(p, kw, WAHL_ART)
     zus = []
@@ -447,6 +469,9 @@ def main() -> None:
         "backtest_lauf": bt["lauf"],
         "backtest_stunden": len(p),
         "backtest_liefertage": [str(p.tag.min().date()), str(p.tag.max().date())],
+        "stunden_ohne_modell_residuallast": int(w.rl_modell.isna().sum()),
+        "live_korrektur_fenster": "für Ausgaben vor dem 08.12. weniger als 14 Liefertage "
+        "(GHCR-Ausgaben erst ab 22.11., mindestens 7)",
         "korrektur_gewaehlt": {"N": WAHL_N, "alpha": WAHL_ALPHA, "art": WAHL_ART},
         "annahmen": [
             "Echte Preisprognose für Tag X ist die Ausgabe X-2 (X-1 enthält das Auktionsergebnis)",

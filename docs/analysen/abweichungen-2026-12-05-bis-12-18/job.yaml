@@ -23,6 +23,7 @@ inputs:
     methode: wetter_frei_gk_skaliert_gefs_momisch_gewichtet   # Champion seit 04.12.2026
     fenster: {w2024_2025: [2024-01-01, 2025-12-31], roll24: [2024-12-01, 2026-11-30],
               h2_2026: [2026-07-01, 2026-12-11]}
+    auswahl: {waehlen: [2024-01-01, 2024-12-31], testen: [2025-01-01, 2026-11-30]}
 method:
   live: stündliche P50 gegen Ist je Vorlauftag; Tageswerte D+2 mit Residuallast (Last - Wind - PV)
     aus Modell und Ist; Anteil Stunden unter P10, im Band, über P90
@@ -33,11 +34,12 @@ method:
   korrektur: additive Verschiebung aller Quantile um alpha x Median (bzw. Mittel) der
     D+2-Tagesfehler der Liefertage i-N bis i-1 (bekannt am Ausgabetag i), multiplikativ als
     Gegenprobe; Raster N [3, 5, 7, 10, 14, 21], alpha [0.25, 0.5, 0.75, 1.0]; gewählt N 14,
-    alpha 0.75, Median; angewandt auf D+2 bis D+7
+    alpha 0.75, Median; angewandt auf D+2 bis D+7. Gegenprobe außerhalb der Stichprobe: Raster
+    nur auf 2024 wählen, auf 2025-01 bis 2026-11 bewerten. Live mindestens 7 Liefertage im Fenster
   metrics: [bias, mae, mae_top5, mae_low5, abdeckung_p10_p90, pinball]
   group_by: [liefertag, vorlauf, monat, residuallast_klasse]
 outputs:
   tables: [zusammenfassung, tageswerte, vorlauf, preis_je_residuallast, grenzkosten,
-           backtest_korrektur, backtest_monate, live_korrektur]
+           backtest_korrektur, backtest_auswahl, backtest_monate, live_korrektur]
   figures: [tageswerte, preis_je_residuallast, backtest_monate]
 schedule: once
