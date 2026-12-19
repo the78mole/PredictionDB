@@ -1,0 +1,69 @@
+{
+ "job": "abweichungen-2026-12-05-bis-12-18",
+ "job_sha256": "671fd506e9d41661b5b891db97fe4bab32328c84f9aa28069e4ce62b15d36359",
+ "git_commit": "173ace3e07fb4aea74ac78ea453befb62ab09d02",
+ "gestartet": "2026-12-19T20:26:15+00:00",
+ "beendet": "2026-12-19T20:26:21+00:00",
+ "liefertage": [
+  "2026-12-05",
+  "2026-12-18"
+ ],
+ "zeitraum_smard": [
+  "2026-10-01 00:00:00+02:00",
+  "2026-12-18 23:00:00+01:00"
+ ],
+ "stunden_smard": 1897,
+ "fehlende_preisstunden_liefertage": 0,
+ "stunden_prognose_live": 6216,
+ "ausgaben_ghcr": {
+  "2026-11-22": "sha256:9cd9f96d07db78cc744cd9e354cd3012a67dd15761209f31dbab4999b0276195",
+  "2026-11-23": "sha256:5741801b69ab2b7f3ba77ed7b831bb89672da1efd1f8222b9c7b6cc5275b9506",
+  "2026-11-24": "sha256:710f61ccdadfae2bfc7fe5766d3f5ab5358a735a4909bdfd1301c5eeb6a47fa6",
+  "2026-11-25": "sha256:a8f168c66731363194124f40352b63e413b54b2995b200b018b8640f8e252f46",
+  "2026-11-26": "sha256:7829896b17b7ded2eafb5199b31f5b7f0c63bad0b4b8aa4808b77c8b6ee084ea",
+  "2026-11-27": "sha256:b04e54e6dcd266e65d88e16416f2b8ca22f9e7f3a8f018015883cdae1f829777",
+  "2026-11-28": "sha256:1ed7233334b4e37df177453a1df76db1032b0bc21caa7cb17d40f69fae542ccd",
+  "2026-11-29": "sha256:1172c6f7868bcc5e1403d43b944de1cd53bef1b5c2e88298df9f3b26dbe1b877",
+  "2026-11-30": "sha256:591fb93061ebf905263faa10fbd15e6ce6ae8266fb92d4ec0419bb3bc184ff9a",
+  "2026-12-01": "sha256:a88076cea47f0f1aad00d84aed771d9ab488f346b14b66ae18b0aad0f2be9a1c",
+  "2026-12-02": "sha256:cef2f9fccb946ecd6ea6afc9c2e0a1968d141517a3e95553dfc11967e670ee7c",
+  "2026-12-03": "sha256:cde0e8063aac15e6b6342c4657f84a00c6854698063fdf1db9b5c7f58f76d6e4",
+  "2026-12-04": "sha256:1fc95bf4a1f32a02fe0be89eec42755bcaea8428c7989458aad6d850911620b7",
+  "2026-12-05": "sha256:cebe25b66d714828bfe3cae89e269701f0c44e5c395771dc950dcde4074f24e8",
+  "2026-12-06": "sha256:0702242e4f05c19061ba72c5ac6bd0422654a669e52a8c65fc56f02510f4b905",
+  "2026-12-07": "sha256:893fab46018652c08e0eba7bd8e11bce3982332b6a487511eb8558a865add8fd",
+  "2026-12-08": "sha256:06861ad661d09b0107969bcca47036c6c554d7e8da6d373b2c87d59298f34fdb",
+  "2026-12-09": "sha256:95656defbd3e59068dca938f5ec269595e6caba33e3c7c697f21cbc4368cf207",
+  "2026-12-10": "sha256:03adda2852ee91f08002dbb9f3ff9169b712376a93bae6d7e0a45bda98e1aef5",
+  "2026-12-11": "sha256:2cd433a5ed39beca5b335450ebff97dbb72728e8fa023342b930a4c3c92ade12",
+  "2026-12-12": "sha256:71701bdf6a044f0301d2101f01901d7ae3a826b77cbbf2674d6fba105350731d",
+  "2026-12-13": "sha256:be281552aafc008a4d06d59ae048e5ca0729706b94a7ab836fccf6e7e2f81a4a",
+  "2026-12-14": "sha256:dcde7281320baef57f3f4eae99f744bd6faa256fadf3c6ad46fca3e7041fc697",
+  "2026-12-15": "sha256:166f6fdf849740daffe9710b3b5bd038eb00ce99638865417b4d5a8131f24c6d",
+  "2026-12-16": "sha256:69e6a9f283e1616c137d1d7e2ff432add9596e63f63f72076b90dce71f16a367",
+  "2026-12-17": "sha256:71f08a663df7e7284f34e1eb72cc53c80ebbd9e0d407f5618c82119ed741dc1f",
+  "2026-12-18": "sha256:efb4ff2482a8d0190c9566ed23898b47e0afd97904d22f08447141faa4b6ee80"
+ },
+ "modelle_live": [
+  "de_lu_v2-wetter_frei_gk_skaliert_gefs-202611201747-eaf869",
+  "de_lu_v2-wetter_frei_gk_skaliert_gefs_momisch_gewichtet-202612041015-805e0a"
+ ],
+ "backtest_datei_sha256": "913b1e4c178e7c3610884528220d174d49a59ca0c7243a883fa6029f9689a3e0",
+ "backtest_lauf": 49488344793,
+ "backtest_stunden": 154944,
+ "backtest_liefertage": [
+  "2024-01-03",
+  "2026-12-18"
+ ],
+ "korrektur_gewaehlt": {
+  "N": 14,
+  "alpha": 0.75,
+  "art": "median"
+ },
+ "annahmen": [
+  "Echte Preisprognose für Tag X ist die Ausgabe X-2 (X-1 enthält das Auktionsergebnis)",
+  "Backtest: jede Ausgabe (2, 8, 14 oder 20 UTC je Tag) mit lead_day 2..7; Korrektur am Ausgabetag i nur aus Liefertagen bis i-1",
+  "Backtest-Modelle je Faltung bis 6 Monate alt (fold_months 6), das Live-Modell wird öfter neu trainiert; der Nutzen der Korrektur kann live kleiner sein",
+  "gk_niveau nachgerechnet mit SMARD-Residuallast 4359, Fensterende 11 UTC am Ausgabetag"
+ ]
+}
