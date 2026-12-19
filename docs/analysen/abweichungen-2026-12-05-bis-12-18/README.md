@@ -14,7 +14,7 @@ ansetzt?
    [tabellen/vorlauf.csv](tabellen/vorlauf.csv) und [tabellen/tageswerte.csv](tabellen/tageswerte.csv).
 2. **Die Ursache ist ein Niveausprung im Markt, dem das Modell nicht folgt.** Bei gleicher
    Residuallast kostete Strom ab 09.12. deutlich weniger als im November: bei 40 bis 50 GW im
-   Median 197 statt 244 EUR/MWh, bei 50 bis 60 GW 219 statt 317 EUR/MWh. Das Modell rechnete
+   Median 197 statt 244 EUR/MWh, bei 50 bis 60 GW 219 statt 317 EUR/MWh (01.–29.11.). Das Modell rechnete
    im selben Zeitraum mit 277 bzw. 354 EUR/MWh, also *mehr* als vorher. Der Grund ist das
    Grenzkostenniveau `gk_niveau` (Median des Preises im oberen Residuallast-Quartil der letzten
    14 Tage), auf das der Champion den Preis skaliert. Die Flaute vom 30.11. bis 08.12. hielt es
@@ -31,7 +31,10 @@ ansetzt?
    Im Backtest sinkt der MAE D+2 damit um 12 % (24 Monate) bzw. 13 % (2024–2025) und um 20 %
    in der zweiten Hälfte 2026. Für D+2 bis D+7 sind es 8 bis 12 %. In 72 % der Monate ist die
    Korrektur besser. Das Ergebnis hängt wenig von Fensterlänge und Anteil ab
-   ([tabellen/backtest_korrektur.csv](tabellen/backtest_korrektur.csv)).
+   ([tabellen/backtest_korrektur.csv](tabellen/backtest_korrektur.csv)). Gegenprobe außerhalb
+   der Stichprobe: Wählt man Fenster und Anteil nur auf 2024, gewinnt 7 Tage / 75 % und senkt den
+   MAE D+2 in 2025 bis November 2026 um 12 %; die gewählte Einstellung (14 Tage / 75 %) erreicht
+   dort 13 % ([tabellen/backtest_auswahl.csv](tabellen/backtest_auswahl.csv)).
 5. **Die letzten 14 Tage hätte sie nur wenig verbessert**, weil sie selbst nachläuft: D+2 MAE 56
    statt 61 EUR/MWh, D+2 bis D+7 76 statt 76. Die Korrektur erreichte erst ab der Ausgabe vom
    14.12. 21 bis 29 EUR/MWh ([tabellen/live_korrektur.csv](tabellen/live_korrektur.csv)).
@@ -86,6 +89,8 @@ billigsten 5 % leicht (24 statt 22).
 - **Korrektur:** Für Ausgabetag i zählen nur Liefertage bis i−1. Raster: Fenster 3 bis 21 Tage,
   Anteil 25 bis 100 %, Median, Mittel und multiplikativ. Gewählt wurde Median, 14 Tage, 75 %.
   Multiplikativ war in 2024–2025 bei vollem Anteil schlechter (bis +17 % MAE).
+- **Live-Korrektur:** Die GHCR-Ausgaben beginnen am 22.11. Für Ausgaben vor dem 08.12. stehen
+  deshalb nur 7 bis 13 statt 14 Liefertage im Fenster (mindestens 7).
 - **Ist:** SMARD-Stundenwerte Preis DE-LU, Last, Wind on/offshore, PV, Residuallast.
 - **Grenzkostenniveau:** wie `ml_train` (`dataset._grenzkosten`), Fenster 14 Tage bis 11 UTC am
   Ausgabetag, SMARD-Residuallast 4359.
@@ -99,6 +104,8 @@ billigsten 5 % leicht (24 statt 22).
   Niveau kurz in die falsche Richtung ziehen, wie Anfang Dezember (−4 bis −9 EUR/MWh).
 - Warum der Markt ab 09.12. bei gleicher Residuallast billiger wurde (Gaspreis, Importe,
   Feiertagsnähe), habe ich nicht geprüft. Für die Korrektur ist das egal.
+- In 72 Prognosestunden (Vorlauf bis D+15) fehlte ein Erzeugungsziel; dort fehlt nur die
+  Modell-Residuallast, die Preiskennzahlen sind vollständig (`tabellen/lauf.json`).
 - 14 Liefertage sind wenig. Die Aussagen zum Modell stützen sich auf den Backtest.
 
 ## Quellen

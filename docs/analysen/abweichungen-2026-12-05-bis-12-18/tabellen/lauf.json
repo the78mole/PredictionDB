@@ -1,9 +1,9 @@
 {
  "job": "abweichungen-2026-12-05-bis-12-18",
- "job_sha256": "671fd506e9d41661b5b891db97fe4bab32328c84f9aa28069e4ce62b15d36359",
- "git_commit": "173ace3e07fb4aea74ac78ea453befb62ab09d02",
- "gestartet": "2026-12-19T20:26:15+00:00",
- "beendet": "2026-12-19T20:26:21+00:00",
+ "job_sha256": "a04413a5eeff349d32fd88baee868b2bf9e2e7b214052181a5bd38d5dffd9550",
+ "git_commit": "37fb2e0564383e0929215b1a9908e8debbf6dd1d",
+ "gestartet": "2026-12-19T20:30:08+00:00",
+ "beendet": "2026-12-19T20:30:15+00:00",
  "liefertage": [
   "2026-12-05",
   "2026-12-18"
@@ -55,6 +55,8 @@
   "2024-01-03",
   "2026-12-18"
  ],
+ "stunden_ohne_modell_residuallast": 72,
+ "live_korrektur_fenster": "für Ausgaben vor dem 08.12. weniger als 14 Liefertage (GHCR-Ausgaben erst ab 22.11., mindestens 7)",
  "korrektur_gewaehlt": {
   "N": 14,
   "alpha": 0.75,
