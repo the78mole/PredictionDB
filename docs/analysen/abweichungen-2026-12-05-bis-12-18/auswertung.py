@@ -316,15 +316,15 @@ def main() -> None:
         for n in RASTER_N:
             for alpha in RASTER_ALPHA:
                 x = anwenden(p, korrektur(fehler_add, n, alpha, art), art)
-                z: dict[str, Any] = {"art": art, "N": n, "alpha": alpha}
+                za: dict[str, Any] = {"art": art, "N": n, "alpha": alpha}
                 for name, a, b in (("waehlen", aus_von, aus_bis), ("testen", test_von, test_bis)):
                     y = x[(x.tag >= a) & (x.tag <= b)]
                     for lead, g in (("d2", y[y.lead_day == 2]), ("d2_7", y)):
                         m0 = (g.q50 - g.actual).abs().mean()
-                        z[f"{name}_{lead}_proz"] = (
+                        za[f"{name}_{lead}_proz"] = (
                             (g.q50_k - g.actual).abs().mean() / m0 - 1
                         ) * 100
-                auswahl.append(z)
+                auswahl.append(za)
     at = pd.DataFrame(auswahl).sort_values("waehlen_d2_proz")
     at["rang_waehlen"] = range(1, len(at) + 1)
     at.round(2).to_csv(TAB / "backtest_auswahl.csv", index=False)
