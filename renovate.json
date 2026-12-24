@@ -11,8 +11,7 @@
   "platformAutomerge": false,
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": { "labels": ["security"], "automerge": false },
-  "dependencyDashboard": true,
-  "dependencyDashboardTitle": "📦 Dependency Dashboard",
+  "dependencyDashboard": { "enabled": true, "title": "📦 Dependency Dashboard" },
   "labels": ["dependencies"],
   "timezone": "Europe/Berlin",
   "lockFileMaintenance": {
