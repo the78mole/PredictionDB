@@ -474,7 +474,7 @@ class FeatureBuilder:
         a = s.reindex(first).to_numpy(np.float64)
         b = s.reindex(second).to_numpy(np.float64)
         # doppelte Stunde im Oktober: Mittel beider Stunden
-        out = np.where(np.isnan(a), b, np.where(np.isnan(b), a, (a + b) / 2))
+        out = np.asarray(np.where(np.isnan(a), b, np.where(np.isnan(b), a, (a + b) / 2)))
         return out
 
     # --- Reihengruppen -----------------------------------------------------------------------
