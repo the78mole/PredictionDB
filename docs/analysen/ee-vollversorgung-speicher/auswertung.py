@@ -380,6 +380,7 @@ def lp_netz(
                 "sw": x.speicherwasser, "kern": x.kern if x.land != "de" else 0 * x.kern,
                 "last": x.last, "name": x.land}  # fmt: skip
 
+    knoten: list[dict[str, Any]]
     if kanten is None:
         einzeln = [kn(x) for x in laender]
         knoten = [{

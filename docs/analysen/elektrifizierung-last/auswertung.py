@@ -251,11 +251,11 @@ def merkmale(idx: pd.DatetimeIndex, tag: pd.DataFrame) -> np.ndarray:
 def cop_luft(dt: np.ndarray) -> np.ndarray:
     # Ruhnau, Hirth, Praktiknjo (2019): Time series of heat demand and heat pump
     # efficiency for energy system modeling, Scientific Data 6:189 (when2heat), Luft-WP
-    return 6.08 - 0.09 * dt + 0.0005 * dt**2
+    return np.asarray(6.08 - 0.09 * dt + 0.0005 * dt**2)
 
 
 def cop_sole(dt: np.ndarray) -> np.ndarray:
-    return 10.29 - 0.21 * dt + 0.0012 * dt**2
+    return np.asarray(10.29 - 0.21 * dt + 0.0012 * dt**2)
 
 
 def wp_strom(
