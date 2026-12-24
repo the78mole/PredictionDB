@@ -234,7 +234,7 @@ def main() -> None:
         return float((a - b).abs().mean()) / 1000
 
     nachm = ("13:00", "16:59")
-    iv_zeilen = [
+    iv_zeilen: list[list[Any]] = [
         ["Wind gesamt", st.wind_ist, st.wind_uenb, st.wind_modell, st.wind_modell_d1],
         [
             "Wind 13-17 Uhr",

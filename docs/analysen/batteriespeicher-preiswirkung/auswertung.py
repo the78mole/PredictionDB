@@ -311,7 +311,7 @@ class Preis:
         if neu.any():
             boden = (np.minimum(self.p[idx], 0) - self.p[idx])[:, None]
             out = np.where(neu[:, None], np.maximum(out, boden), out)
-        return out
+        return np.asarray(out)
 
     def bei(self, idx: np.ndarray, x: np.ndarray) -> np.ndarray:
         return np.asarray(self.p[idx][:, None] + self._g(idx, x))

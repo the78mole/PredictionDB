@@ -416,15 +416,18 @@ def add(acc: Acc, key: tuple[Any, ...], tag: str, err: NDArray[Any], perr: NDArr
     e = err[ok]
     both = ok & np.isfinite(perr)
     rec = acc[key].setdefault(tag, np.zeros(7))
-    rec += [
-        e.size,
-        e.sum(),
-        np.abs(e).sum(),
-        (e**2).sum(),
-        both.sum(),
-        (err[both] ** 2).sum(),
-        (perr[both] ** 2).sum(),
-    ]
+    rec += np.array(
+        [
+            e.size,
+            e.sum(),
+            np.abs(e).sum(),
+            (e**2).sum(),
+            both.sum(),
+            (err[both] ** 2).sum(),
+            (perr[both] ** 2).sum(),
+        ],
+        dtype=float,
+    )
 
 
 async def collect(job: Job, cache: Path) -> dict[str, Any]:
