@@ -1,4 +1,4 @@
-"""Abruf der freien Eingangsdaten für die Analyse der Prognoseabweichungen 05.-18.12.2026.
+"""Abruf der freien Eingangsdaten für die Analyse der Prognoseabweichungen 05.-23.12.2026.
 
 * SMARD (Bundesnetzagentur | SMARD.de, CC BY 4.0): Stundenwerte Preis, Last, Wind, PV und
   Residuallast (Ist) sowie die Day-Ahead-Prognosen der ÜNB.

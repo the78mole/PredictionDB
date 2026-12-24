@@ -1,6 +1,6 @@
 # Auftrag nach docs/ARCHITEKTUR.md 7.9; ausgeführt von auswertung.py im selben Ordner
-id: abweichungen-2026-12-05-bis-12-18
-title: Liegt die Champion-Preisprognose systematisch zu hoch? Abweichungen 05.-18.12.2026
+id: abweichungen-2026-12-05-bis-12-23
+title: Liegt die Champion-Preisprognose systematisch zu hoch? Abweichungen 05.-23.12.2026
 question: >
   Schau Dir bitte mal die Prognoseabweichungen der letzten 14 Tage mal genauer an. Sollte man
   hier das aktuelle Modell ein Stück weit nachschärfen? Es kommt mir vor, als würde er beim Preis
@@ -8,8 +8,8 @@ question: >
 requested_by: Maulwurf
 kind: custom
 inputs:
-  liefertage: {von: 2026-12-05, bis: 2026-12-18}
-  ausgaben: {von: 2026-11-22, bis: 2026-12-18}   # alle Ausgaben auf GHCR, für Vorlauf und Korrektur
+  liefertage: {von: 2026-12-05, bis: 2026-12-23}
+  ausgaben: {von: 2026-11-22, bis: 2026-12-23}   # alle Ausgaben auf GHCR, für Vorlauf und Korrektur
   vorlauf_tage: {von: 2, bis: 15}                # Ausgabe X-2 ist die letzte echte Preisprognose für X
   prognose:                                      # eigene tägliche Champion-Prognose, CC BY 4.0
     quelle: ghcr.io/the78mole/predictiondb-forecasts/de_lu   # Tag JJJJ-MM-TT je Ausgabe

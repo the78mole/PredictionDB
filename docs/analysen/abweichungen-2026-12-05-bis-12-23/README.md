@@ -121,7 +121,7 @@ billigsten 5 % leicht (24 statt 22).
 # aus der Repo-Wurzel; das Backtest-Artefakt läuft nach 90 Tagen ab
 gh run download 49488344793 -R the78mole/predictiondb -n backtest-26d0553d3e6727e1 -D /tmp/bt
 uv run --no-project --with pandas --with pyarrow --with matplotlib --with httpx --with pyyaml \
-  python docs/analysen/abweichungen-2026-12-05-bis-12-18/auswertung.py \
+  python docs/analysen/abweichungen-2026-12-05-bis-12-23/auswertung.py \
   --cache /tmp/abw --backtest /tmp/bt/predictions.parquet
 ```
 

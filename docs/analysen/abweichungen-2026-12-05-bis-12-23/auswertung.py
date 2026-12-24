@@ -1,11 +1,11 @@
-"""Liegt die Champion-Preisprognose systematisch zu hoch? Abweichungen 05.-18.12.2026.
+"""Liegt die Champion-Preisprognose systematisch zu hoch? Abweichungen 05.-23.12.2026.
 
 Aufruf (aus der Repo-Wurzel)::
 
     gh run download 49488344793 -R the78mole/predictiondb \\
         -n backtest-26d0553d3e6727e1 -D /tmp/bt
     uv run --no-project --with pandas --with pyarrow --with matplotlib --with httpx \\
-        --with pyyaml python docs/analysen/abweichungen-2026-12-05-bis-12-18/auswertung.py \\
+        --with pyyaml python docs/analysen/abweichungen-2026-12-05-bis-12-23/auswertung.py \\
         --cache /tmp/abw --backtest /tmp/bt/predictions.parquet
 
 Liest den Auftrag aus ``job.yaml``, holt SMARD-Reihen und die eigenen täglichen Prognosen aus
@@ -44,9 +44,11 @@ ZEITRAEUME = [
     ("01.-29.11.", "2026-11-01", "2026-11-30"),
     ("30.11.-08.12.", "2026-11-30", "2026-12-09"),
     ("09.-18.12.", "2026-12-09", "2026-12-19"),
+    ("19.-23.12.", "2026-12-19", "2026-12-24"),
 ]
 RASTER_N = [3, 5, 7, 10, 14, 21]
 RASTER_ALPHA = [0.25, 0.5, 0.75, 1.0]
+LIVE_PHASEN = [("2026-12-05", "2026-12-18"), ("2026-12-19", "2026-12-23")]
 WAHL_N, WAHL_ALPHA, WAHL_ART = 14, 0.75, "median"  # gewählte Korrektur
 FARBE = {"ist": "#191919", "modell": "#257de0", "korr": "#00b894", "rl": "#f47230"}
 
@@ -254,7 +256,8 @@ def main() -> None:
             )
     for name, a, b in (
         ("vor 09.12.", "2026-11-24", "2026-12-09"),
-        ("ab 09.12.", "2026-12-09", "2026-12-19"),
+        ("09.-18.12.", "2026-12-09", "2026-12-19"),
+        ("19.-23.12.", "2026-12-19", "2026-12-24"),
     ):
         x = st[(st.tag >= a) & (st.tag < b) & st.vorlauf.between(2, 4)]
         for kl, g in x.groupby(klasse(x.rl_modell)):
@@ -366,18 +369,23 @@ def main() -> None:
     kl_live = korrektur(lt2.q50 - lt2.ist, WAHL_N, WAHL_ALPHA, WAHL_ART)
     xl = anwenden(st, kl_live, WAHL_ART)
     xl = xl[(xl.tag >= von) & (xl.tag <= bis) & xl.vorlauf.between(2, 7)]
-    for lead, g in (("D+2", xl[xl.vorlauf == 2]), ("D+2..7", xl)):
-        for s, name in (("", "roh"), ("_k", "korrigiert")):
-            zus.append(
-                {
-                    "quelle": "live",
-                    "fenster": f"{von}..{bis}",
-                    "vorlauf": lead,
-                    "variante": name,
-                    "stunden": len(g),
-                    **kennzahlen(g, s),
-                }
-            )
+    for f_von, f_bis in [(von, bis), *LIVE_PHASEN]:
+        xf = xl[(xl.tag >= f_von) & (xl.tag <= f_bis)]
+        for lead, g in (("D+2", xf[xf.vorlauf == 2]), ("D+2..7", xf)):
+            for s, name in (("", "roh"), ("_k", "korrigiert")):
+                zus.append(
+                    {
+                        "quelle": "live",
+                        "fenster": f"{f_von}..{f_bis}",
+                        "vorlauf": lead,
+                        "variante": name,
+                        "stunden": len(g),
+                        **kennzahlen(g, s),
+                    }
+                )
+    tk = xl[xl.vorlauf == 2].groupby("tag").q50_k.mean()
+    tw["p50_korrigiert"] = tk.reindex(pd.to_datetime(tw.index)).to_numpy()
+    tw.round(2).to_csv(TAB / "tageswerte.csv")
     pd.DataFrame(zus).round(3).to_csv(TAB / "zusammenfassung.csv", index=False)
     lk = pd.DataFrame({"korrektur_eur_mwh": kl_live})
     lk.index = lk.index.strftime("%Y-%m-%d")
@@ -395,6 +403,7 @@ def main() -> None:
     )
     ax[0].plot(x_t, tw.p50, "o-", color=FARBE["modell"], label="Prognose D+2 (P50)")
     ax[0].plot(x_t, tw.ist, "o-", color=FARBE["ist"], label="Ist")
+    ax[0].plot(x_t, tw.p50_korrigiert, "o--", color=FARBE["korr"], label="D+2 mit Niveaukorrektur")
     ax[0].plot(x_t, tw.gk_niveau_ausgabe, "--", color=FARBE["rl"], label="gk_niveau der Ausgabe")
     ax[0].set_ylabel("EUR/MWh, Tagesmittel")
     ax[0].legend(fontsize=8, ncol=2)
@@ -417,7 +426,7 @@ def main() -> None:
         ax.plot(g.rl_klasse_gw.map(mitten), g.preis_median, stil, marker="o", label=str(reihe))
     ax.set_xlabel("Residuallast (Last - Wind - PV), GW, Klassenmitte")
     ax.set_ylabel("Median Preis bzw. P50, EUR/MWh")
-    ax.set_title("Preis je Residuallast: Markt fiel ab 09.12., Modell stieg")
+    ax.set_title("Preis je Residuallast: Markt fiel ab 09.12., Modell zog erst ab 19.12. nach")
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(GRA / "preis_je_residuallast.png", dpi=150)
