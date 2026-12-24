@@ -1906,7 +1906,7 @@ Datenabfluss beachten: Bei S3-Diensten mit Egress-Kosten (AWS) sollten Training 
 
 - **Logging:** JSON über stdout, gesammelt per Docker-Logtreiber bzw. Loki.
 - **Metriken:** Läufe pro Quelle vollständig/verspätet/fehlgeschlagen, Bytes je Lauf, Latenz zwischen Veröffentlichung und Ablage, Prognosefehler je Horizont.
-- **Alarme:** „Kein vollständiger GFS-Lauf seit 12 h“, „ENTSO-E-Daten älter als 2 h“, „Garage-Füllstand > 80 %“. Umgesetzt sind Grafana-Alarme per E-Mail (`config/grafana/provisioning/alerting/`): Format einer Datenquelle geändert, Abruf scheitert seit 24 h, Reihe veraltet, Ist-Last korrigiert, Partition zu 90 % belegt.
+- **Alarme:** „Kein vollständiger GFS-Lauf seit 12 h“, „ENTSO-E-Daten älter als 2 h“, „Garage-Füllstand > 80 %“. Umgesetzt sind Grafana-Alarme per E-Mail (`config/grafana/provisioning/alerting/`): Format einer Datenquelle geändert, Abruf scheitert seit 24 h, Reihe veraltet, Ist-Last korrigiert, Partition zu 90 % belegt (Datenplatte /var/lib/docker erst ab 98 %).
 - **Tests:** Unit-Tests für `.idx`-Parser und Range-Merging mit aufgezeichneten Fixtures; Integrationstest gegen echte Endpunkte als separater, manuell ausgelöster CI-Job (nicht in jedem Lauf, wegen Rate-Limits).
 - **Prognose-Dashboard:** Ausblick Last und Preis DE-LU von −2 bis +7 Tage und Vortagesvergleich mit Fehlerschlauch (7.10).
 - **Monitoring bleibt Grafana.** Die optionale Steuer-UI dient nur dem Steuern (Quellen, Input-Sets, Trainingsläufe, Champion/Challenger) und verlinkt für Verläufe auf Grafana und MLflow ([STEUER-UI.md](STEUER-UI.md)).
