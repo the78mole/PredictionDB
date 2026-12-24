@@ -9,14 +9,14 @@ requested_by: Maulwurf
 kind: custom
 inputs:
   liefertage: {von: 2026-12-05, bis: 2026-12-23}
-  ausgaben: {von: 2026-11-22, bis: 2026-12-23}   # alle Ausgaben auf GHCR, für Vorlauf und Korrektur
+  ausgaben: {von: 2026-11-22, bis: 2026-12-21}   # alle Ausgaben auf GHCR, für Vorlauf und Korrektur
   vorlauf_tage: {von: 2, bis: 15}                # Ausgabe X-2 ist die letzte echte Preisprognose für X
   prognose:                                      # eigene tägliche Champion-Prognose, CC BY 4.0
     quelle: ghcr.io/the78mole/predictiondb-forecasts/de_lu   # Tag JJJJ-MM-TT je Ausgabe
   smard:                                         # CC BY 4.0, Bundesnetzagentur | SMARD.de
     reihen: {preis: 4169/DE-LU, last: 410/DE, wind_onshore: 4067/DE, wind_offshore: 1225/DE,
              pv: 4068/DE, residuallast: 4359/DE}
-    ab: 2026-10-01
+    ab: 2023-11-01                 # gk_niveau je Backtest-Ausgabe ab 2024
   backtest:                                      # eigener Backtest, Artefakt der Actions
     lauf: 49488344793                            # training.yml, Snapshot 26d0553d3e6727e1
     artefakt: backtest-26d0553d3e6727e1/predictions.parquet
@@ -36,6 +36,8 @@ method:
     Gegenprobe; Raster N [3, 5, 7, 10, 14, 21], alpha [0.25, 0.5, 0.75, 1.0]; gewählt N 14,
     alpha 0.75, Median; angewandt auf D+2 bis D+7. Gegenprobe außerhalb der Stichprobe – Raster
     nur auf 2024 wählen, auf 2025-01 bis 2026-11 bewerten. Live mindestens 7 Liefertage im Fenster
+  korrektur_gk: nachgeschärft nach Wunsch vom 24.12. – alte D+2-Prognosen vor dem Median auf das
+    gk_niveau des Ausgabetags umrechnen, P50 x (gk_heute / gk_damals)^0.5, sonst wie korrektur
   metrics: [bias, mae, mae_top5, mae_low5, abdeckung_p10_p90, pinball]
   group_by: [liefertag, vorlauf, monat, residuallast_klasse]
 outputs:

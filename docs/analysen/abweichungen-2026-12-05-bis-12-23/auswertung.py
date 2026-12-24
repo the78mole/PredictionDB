@@ -48,9 +48,13 @@ ZEITRAEUME = [
 ]
 RASTER_N = [3, 5, 7, 10, 14, 21]
 RASTER_ALPHA = [0.25, 0.5, 0.75, 1.0]
+VARIANTEN = (("", "roh"), ("_k", "korrigiert"), ("_g", "korrigiert_gk"))
 LIVE_PHASEN = [("2026-12-05", "2026-12-18"), ("2026-12-19", "2026-12-23")]
 WAHL_N, WAHL_ALPHA, WAHL_ART = 14, 0.75, "median"  # gewählte Korrektur
-FARBE = {"ist": "#191919", "modell": "#257de0", "korr": "#00b894", "rl": "#f47230"}
+GK_BETA = 0.5  # Exponent der gk-Umrechnung alter Prognosen (nachgeschärfte Korrektur)
+GK_TAGE = 14
+VERZUG_H = 2  # config/ml/de_lu_v2.yaml issue.actual_delay_h
+FARBE = {"gk": "#8e44ad", "ist": "#191919", "modell": "#257de0", "korr": "#00b894", "rl": "#f47230"}
 
 
 def sha(p: Path) -> str:
@@ -83,6 +87,32 @@ def anwenden(df: pd.DataFrame, k: pd.Series, art: str) -> pd.DataFrame:
     for q in ("q10", "q50", "q90"):
         x[f"{q}_k"] = x[q] * np.exp(x.k) if art == "mult" else x[q] - x.k
     return x
+
+
+def gk_am(h: pd.DataFrame, ende: pd.Timestamp) -> float:
+    """``gk_niveau`` wie ml_train: Median des Preises im oberen Residuallast-Quartil."""
+    x = h[(h.index >= ende - pd.Timedelta(days=GK_TAGE)) & (h.index < ende)]
+    x = x[["preis", "residuallast"]].dropna()
+    return float(x[x.residuallast >= x.residuallast.quantile(GK_QUANTIL)].preis.median())
+
+
+def korrektur_gk(df: pd.DataFrame, lead_col: str, h: pd.DataFrame, beta: float) -> pd.Series:
+    """Nachgeschärfte Korrektur je Ausgabetag: alte D+2-Prognosen erst auf das heutige
+    ``gk_niveau`` umrechnen (``P50 · (gk_heute / gk_damals)^beta``), dann wie oben.
+
+    Damit zählt nur der Niveaufehler, den das Modell nicht schon selbst über ``gk_niveau``
+    nachgezogen hat.
+    """
+    ausgaben = df.groupby("itag").issue_time.first()
+    gk = {i: gk_am(h, t - pd.Timedelta(hours=VERZUG_H)) for i, t in ausgaben.items()}
+    d = df[df[lead_col] == 2].groupby("tag").agg(p=("q50", "mean"), a=("actual", "mean"))
+    d["g"] = [gk.get(t - pd.Timedelta(days=2), np.nan) for t in d.index]
+    k = {}
+    for i, g_i in gk.items():
+        w = d[(d.index >= i - pd.Timedelta(days=WAHL_N)) & (d.index < i)].dropna()
+        if len(w) >= max(3, WAHL_N // 2):
+            k[i] = WAHL_ALPHA * float(np.median(w.p * (g_i / w.g) ** beta - w.a))
+    return pd.Series(k, dtype=float)
 
 
 def pinball(y: pd.DataFrame, s: str) -> float:
@@ -166,6 +196,7 @@ def main() -> None:
         reihen[name] = smard_reihe(int(fid), region, str(sm["ab"]), bis, cache)
     h = pd.DataFrame(reihen).sort_index()
     h = h[~h.index.duplicated()]
+    h_lang = h  # ab 2023-11 für gk_niveau der Backtest-Ausgaben
     for c in h.columns:
         if c != "preis":
             h[c] = h[c] / 1e3
@@ -334,11 +365,15 @@ def main() -> None:
 
     kw = korrektur(fehler_add, WAHL_N, WAHL_ALPHA, WAHL_ART)
     xb = anwenden(p, kw, WAHL_ART)
+    kg = korrektur_gk(p, "lead_day", h_lang, GK_BETA)
+    xg = anwenden(p, kg, "median")
+    for q in ("q10", "q50", "q90"):
+        xb[f"{q}_g"] = xg[f"{q}_k"].to_numpy()
     zus = []
     for fn, (a, b) in fenster.items():
         y = xb[(xb.tag >= a) & (xb.tag <= b)]
         for lead, g in (("D+2", y[y.lead_day == 2]), ("D+2..7", y)):
-            for s, name in (("", "roh"), ("_k", "korrigiert")):
+            for s, name in VARIANTEN:
                 zus.append(
                     {
                         "quelle": "backtest",
@@ -357,6 +392,8 @@ def main() -> None:
                 "bias_korr": (z.q50_k - z.actual).mean(),
                 "mae_roh": (z.q50 - z.actual).abs().mean(),
                 "mae_korr": (z.q50_k - z.actual).abs().mean(),
+                "bias_korr_gk": (z.q50_g - z.actual).mean(),
+                "mae_korr_gk": (z.q50_g - z.actual).abs().mean(),
                 "ist": z.actual.mean(),
             }
         )
@@ -368,11 +405,16 @@ def main() -> None:
     lt2 = st[st.vorlauf == 2].groupby("tag").agg(q50=("q50", "mean"), ist=("actual", "mean"))
     kl_live = korrektur(lt2.q50 - lt2.ist, WAHL_N, WAHL_ALPHA, WAHL_ART)
     xl = anwenden(st, kl_live, WAHL_ART)
+    st_t = st.assign(issue_time=(st.itag + pd.Timedelta(hours=13)).dt.tz_localize("UTC"))
+    kg_live = korrektur_gk(st_t, "vorlauf", h_lang, GK_BETA)
+    xgl = anwenden(st, kg_live, "median")
+    for q in ("q10", "q50", "q90"):
+        xl[f"{q}_g"] = xgl[f"{q}_k"].to_numpy()
     xl = xl[(xl.tag >= von) & (xl.tag <= bis) & xl.vorlauf.between(2, 7)]
     for f_von, f_bis in [(von, bis), *LIVE_PHASEN]:
         xf = xl[(xl.tag >= f_von) & (xl.tag <= f_bis)]
         for lead, g in (("D+2", xf[xf.vorlauf == 2]), ("D+2..7", xf)):
-            for s, name in (("", "roh"), ("_k", "korrigiert")):
+            for s, name in VARIANTEN:
                 zus.append(
                     {
                         "quelle": "live",
@@ -385,9 +427,11 @@ def main() -> None:
                 )
     tk = xl[xl.vorlauf == 2].groupby("tag").q50_k.mean()
     tw["p50_korrigiert"] = tk.reindex(pd.to_datetime(tw.index)).to_numpy()
+    tg = xl[xl.vorlauf == 2].groupby("tag").q50_g.mean()
+    tw["p50_korrigiert_gk"] = tg.reindex(pd.to_datetime(tw.index)).to_numpy()
     tw.round(2).to_csv(TAB / "tageswerte.csv")
     pd.DataFrame(zus).round(3).to_csv(TAB / "zusammenfassung.csv", index=False)
-    lk = pd.DataFrame({"korrektur_eur_mwh": kl_live})
+    lk = pd.DataFrame({"korrektur_eur_mwh": kl_live, "korrektur_gk_eur_mwh": kg_live})
     lk.index = lk.index.strftime("%Y-%m-%d")
     lk.index.name = "ausgabetag"
     lk = lk.loc[str(inp["ausgaben"]["von"]) : bis]
@@ -403,7 +447,8 @@ def main() -> None:
     )
     ax[0].plot(x_t, tw.p50, "o-", color=FARBE["modell"], label="Prognose D+2 (P50)")
     ax[0].plot(x_t, tw.ist, "o-", color=FARBE["ist"], label="Ist")
-    ax[0].plot(x_t, tw.p50_korrigiert, "o--", color=FARBE["korr"], label="D+2 mit Niveaukorrektur")
+    ax[0].plot(x_t, tw.p50_korrigiert, ":", color=FARBE["korr"], label="Korrektur einfach")
+    ax[0].plot(x_t, tw.p50_korrigiert_gk, "o--", color=FARBE["gk"], label="Korrektur gk-bereinigt")
     ax[0].plot(x_t, tw.gk_niveau_ausgabe, "--", color=FARBE["rl"], label="gk_niveau der Ausgabe")
     ax[0].set_ylabel("EUR/MWh, Tagesmittel")
     ax[0].legend(fontsize=8, ncol=2)
@@ -437,10 +482,10 @@ def main() -> None:
     ax.bar(mx - pd.Timedelta(days=6), mon.bias_roh, width=12, color=FARBE["modell"], label="roh")
     ax.bar(
         mx + pd.Timedelta(days=6),
-        mon.bias_korr,
+        mon.bias_korr_gk,
         width=12,
         color=FARBE["korr"],
-        label="mit Bias-Korrektur (14 Tage, 75 %)",
+        label="mit gk-bereinigter Niveaukorrektur (14 Tage, 75 %, beta 0,5)",
     )
     ax.axhline(0, color="#888", lw=0.8)
     ax.set_ylabel("Bias D+2, EUR/MWh")
@@ -482,6 +527,7 @@ def main() -> None:
         "live_korrektur_fenster": "für Ausgaben vor dem 08.12. weniger als 14 Liefertage "
         "(GHCR-Ausgaben erst ab 22.11., mindestens 7)",
         "korrektur_gewaehlt": {"N": WAHL_N, "alpha": WAHL_ALPHA, "art": WAHL_ART},
+        "korrektur_gk_beta": GK_BETA,
         "annahmen": [
             "Echte Preisprognose für Tag X ist die Ausgabe X-2 (X-1 enthält das Auktionsergebnis)",
             "Backtest: jede Ausgabe (2, 8, 14 oder 20 UTC je Tag) mit lead_day 2..7; Korrektur am "
