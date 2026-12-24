@@ -133,7 +133,7 @@ groups:
               rawQuery: true
               editorMode: code
               rawSql: |
-                SELECT source, code, extract(day FROM now() - last_ts)::int AS value
+                SELECT source, code, floor(extract(epoch FROM now() - last_ts) / 86400)::int AS value
                   FROM energy.series_freshness
                  WHERE enabled AND last_ts < now() - max_age
                    AND last_ts > now() - max_age - interval '180 days'
@@ -255,8 +255,9 @@ groups:
           summary: "Ist-Last von {{ $labels.source }} nachträglich korrigiert"
           description: >-
             In den letzten 24 h haben sich {{ $values.A.Value }} Werte geändert, davon
-            {{ $values.D.Value }} entfernt; größte Änderung {{ $values.C.Value }} MW. Zeitraum,
-            alte und neue Werte stehen in energy.value_revision.
+            {{ $values.D.Value }} entfernt; größte Änderung eines weiterhin vorhandenen Werts
+            {{ $values.C.Value }} MW. Zeitraum, alte und neue Werte stehen in
+            energy.value_revision.
         labels:
           severity: info
 

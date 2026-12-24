@@ -203,9 +203,11 @@ schickt daraus E-Mails:
 - **Ist-Last korrigiert:** eine Quelle hat Ist-Lastwerte, die älter als 12 h waren, um mehr als
   1 % geändert oder entfernt (Hinweis, keine Störung).
 
-Labels der Alarme sind nur Quelle und Reihe bzw. Datensatz. Weitere Angaben (Alter, Anzahl,
-größte Änderung) stehen als Zahlen in der Beschreibung. Eine wechselnde Textspalte würde zum
-Label und bei jeder Änderung ein neues FIRING samt RESOLVED auslösen. Scheitert eine Abfrage,
+Bei „Reihe veraltet“ und „Ist-Last korrigiert“ sind die Labels nur Quelle bzw. Quelle und
+Reihe; Alter, Anzahl und größte Änderung stehen als Zahlen in der Beschreibung. Eine wechselnde
+Textspalte würde zum Label und bei jeder Änderung ein neues FIRING samt RESOLVED auslösen. Bei
+„Format geändert“ und „Abruf scheitert“ bleibt die Fehlermeldung bewusst Label, weil Grafana
+Text nur über Labels in die Mail bringt; ändert sich der Text, kommt dort ein neues Paar. Scheitert eine Abfrage,
 bleibt der letzte Zustand stehen (`execErrState: KeepLast`).
 
 SMTP-Zugang und Empfänger in `.env`: `PDB_SMTP_HOST` (mit Port), `PDB_SMTP_USER`,
