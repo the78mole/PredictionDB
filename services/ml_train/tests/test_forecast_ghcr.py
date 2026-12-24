@@ -212,3 +212,98 @@ def test_day_tags() -> None:
         "2026-11-20",
         "2026-11-21",
     ]
+
+
+def test_apply_level_correction_keeps_known_hours() -> None:
+    """@relation(SWR-MLT-087, scope=function)"""
+    t = pd.date_range("2026-12-24 23:00", periods=4, freq="h", tz="UTC")
+    df = pd.DataFrame(
+        {
+            "target": ["da_price_de_lu"] * 4 + ["load_actual"] * 4,
+            "valid_time": list(t) * 2,
+            "quantile": 0.5,
+            "value": 100.0,
+        }
+    )
+    out = fg.apply_level_correction(df, 15.0, t[2], "da_price_de_lu")
+    assert out["value"].tolist() == [100.0, 100.0, 85.0, 85.0, *[100.0] * 4]
+    assert df["value"].eq(100.0).all()
+
+
+def _history(fb: Any, days: int, bias: float, shift: float = 0.0) -> dict[str, dict[str, Any]]:
+    """Tagesprognosen, deren D+2 um ``bias`` über dem Ist liegt (abzüglich gespeicherter
+    Verschiebung ``shift``)."""
+    price = fb.energy["da_price_de_lu"]
+    out = {}
+    for back in range(3, 3 + days):
+        tag = (ISSUE.date() - pd.Timedelta(days=back)).isoformat()
+        day = pd.Timestamp(tag) + pd.Timedelta(days=2)
+        local = price.index.tz_convert("Europe/Berlin").tz_localize(None).normalize()
+        sel = price[local == day]
+        pts = [
+            {"valid_time": i.isoformat(), "p10": v, "p50": v + bias - shift, "p90": v}
+            for i, v in sel.items()
+        ]
+        out[tag] = {
+            "issue_time": f"{tag}T13:00:00Z",
+            "targets": {"da_price_de_lu": pts},
+            "level_correction": {"shift": shift},
+        }
+    return out
+
+
+def test_forecast_level_correction_from_history(cfg, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Verschiebung aus früheren Tagesprognosen und Ist; der Folgetag (Auktion bekannt) bleibt.
+
+    @relation(SWR-MLT-087, scope=function)
+    """
+    from ml_train.config import LevelCorrection
+    from ml_train.dataset import FeatureBuilder
+
+    snap = synthetic_snapshot("2022-06-01", "2023-06-01", weather_from=None)
+    snap.manifest.update({"sources": {"smard": "frei"}, "ghcr": {}, "attribution": {}})
+    lc = LevelCorrection(min_days=5)
+    monkeypatch.setattr(fg, "level_correction_of", lambda c, ch: lc)
+    monkeypatch.setattr(
+        FeatureBuilder,
+        "gk_niveau_at",
+        lambda self, issues: pd.Series(100.0, index=pd.DatetimeIndex(issues)),
+    )
+    fb = FeatureBuilder(snap, cfg)
+    champion = _champion([1, 2])
+    plain = fg.forecast(cfg, champion, snap, ISSUE)
+    assert "level_correction" not in plain
+    # gespeicherte Verschiebung 8 wird zurückgerechnet: Rohfehler 20 → 0,75 x 20 = 15
+    doc = fg.forecast(cfg, champion, snap, ISSUE, _history(fb, 14, 20.0, shift=8.0))
+    corr = doc["level_correction"]
+    assert corr["days"] == 14 and corr["shift"] == pytest.approx(15.0)
+    known = fb.known_until("da_price_de_lu", pd.Timestamp(ISSUE))
+    pairs = zip(plain["targets"]["da_price_de_lu"], doc["targets"]["da_price_de_lu"], strict=True)
+    for a, b in pairs:
+        later = pd.Timestamp(a["valid_time"]) >= known
+        assert b["p50"] == pytest.approx(a["p50"] - (15.0 if later else 0.0))
+    assert doc["targets"]["load_actual"] == plain["targets"]["load_actual"]
+    # zu wenig Tage: keine Verschiebung, aber vermerkt
+    few = fg.forecast(cfg, champion, snap, ISSUE, _history(fb, 3, 20.0))
+    assert few["level_correction"]["shift"] == 0.0
+    assert few["targets"]["da_price_de_lu"] == plain["targets"]["da_price_de_lu"]
+
+
+def test_history_docs_reads_window() -> None:
+    """@relation(SWR-MLT-087, scope=function)"""
+    from ml_train.config import LevelCorrection
+
+    fake = FakeRegistry(repository="owner/predictiondb-forecasts/de_lu")
+    oci = _oci(fake)
+    for d in ("2023-05-09", "2023-05-08", "2023-04-25", "2023-04-24"):
+        doc: dict[str, Any] = {
+            "issue_time": f"{d}T13:00:00Z",
+            "created": d,
+            "attribution": "",
+            "targets": {},
+        }
+        fg.push(oci, doc)
+    got = fg.history_docs(oci, ISSUE, LevelCorrection())
+    # Fenster: Ausgaben 3 bis 16 Tage vor dem Ausgabetag 11.05.
+    assert sorted(got) == ["2023-04-25", "2023-05-08"]
+    assert got["2023-05-08"]["issue_time"] == "2023-05-08T13:00:00Z"

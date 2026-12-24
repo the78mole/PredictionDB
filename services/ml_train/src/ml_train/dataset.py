@@ -577,6 +577,23 @@ class FeatureBuilder:
                 out[f"ol_{stem}_h{k}"] = pd.Series(v, index=cur.index).reindex(issues).to_numpy()
         return pd.DataFrame(out, index=meta.index).astype(np.float32)
 
+    def known_until(self, code: str, issue: pd.Timestamp) -> pd.Timestamp:
+        """Bis wann die Reihe ``code`` zum Ausgabezeitpunkt bekannt ist (Zielstunden davor)."""
+        return self._known_until(code, issue)
+
+    def gk_niveau_at(self, issues: Sequence[pd.Timestamp]) -> pd.Series:
+        """``gk_niveau`` je Ausgabezeitpunkt (leer ohne Reihengruppe ``grenzkosten``).
+
+        @relation(SWR-MLT-087, scope=function)
+        """
+        sg = next((g for g in self.cfg.series_groups.values() if g.mode == "grenzkosten"), None)
+        idx = pd.DatetimeIndex([pd.Timestamp(i) for i in issues])
+        if sg is None or len(idx) == 0:
+            return pd.Series(np.nan, index=idx, dtype=float)
+        meta = pd.DataFrame({"issue_time": idx})
+        tab = self._grenzkosten(sg, meta)
+        return pd.Series(tab["gk_niveau"].to_numpy(np.float64), index=idx)
+
     def _gk_classes(self, sg: SeriesGroup) -> pd.DataFrame:
         """Stündlich: Preis, Residuallast und ob Braunkohle preissetzend ist."""
         key = f"{sg.codes[0]}|{sg.residual}|{sg.lignite}|{sg.hard_coal}|{sg.gas}"

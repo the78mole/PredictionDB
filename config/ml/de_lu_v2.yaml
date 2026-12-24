@@ -334,7 +334,8 @@ variants:
     requires_weather: true
     train_from: 2021-03-23
     # Niveaukorrektur als Nachbearbeitung, im Backtest als Verfahren …_niveau daneben
-    # (docs/analysen/abweichungen-2026-12-05-bis-12-23); im Prognoselauf noch nicht aktiv
+    # (docs/analysen/abweichungen-2026-12-05-bis-12-23); im täglichen Prognoselauf aktiv,
+    # abschaltbar mit forecast run --no-level-correction (forecast.yml: level_correction)
     level_correction: {window_days: 14, share: 0.75, gk_exponent: 0.5}
 
 lgbm:

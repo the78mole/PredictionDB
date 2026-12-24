@@ -1688,6 +1688,14 @@ ohne die VM (`ml-train forecast`, `ml_train/forecast_ghcr.py`):
    `latest.json`, `latest.csv`, `JJJJ-MM-TT.json` und `index.json`. Adresse für Clients:
    `https://the78mole.github.io/PredictionDB/prognose/de_lu/latest.json` (CORS frei). Mittelwerte
    (arithmetisch, H0) rechnet der Client selbst.
+6. Niveaukorrektur des Preises (SWR-MLT-087): Trägt die Champion-Variante in der aktuellen
+   Konfiguration `level_correction` (heute `de_lu_v2`), holt der Lauf die Tagesprognosen der
+   letzten Ausgaben aus `predictiondb-forecasts/de_lu`, vergleicht deren D+2-Tagesmittel mit dem
+   Ist aus dem Snapshot und verschiebt alle Preisquantile wie im Backtest (BACKTEST.md 5). Der
+   schon versteigerte Folgetag bleibt unverändert. Verschiebung, Zahl der Tage, `gk_niveau` und
+   Parameter stehen in der Prognose unter `level_correction`; der Lauf rechnet eine dort
+   vermerkte Verschiebung beim nächsten Mal zurück. Abschalten mit `--no-level-correction`
+   (Eingabe `level_correction` in `forecast.yml`).
 
 Warum GHCR und nicht direkt Pages: Pages wird bei jedem CI-Lauf als Ganzes neu veröffentlicht;
 läge die Prognose nur im Pages-Artefakt, verschwände sie mit dem nächsten Bau oder müsste dort

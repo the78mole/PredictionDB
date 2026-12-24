@@ -228,7 +228,8 @@ Ausgabe werden alle Preisquantile um `share` mal den Median der Tagesfehler (P50
 Liefertage im Fenster vor dem Ausgabetag verschoben, aus den Prognosen mit Vorlauf `lead_day`.
 Jede alte Prognose wird vorher mit `(gk_niveau heute / gk_niveau damals)^gk_exponent`
 umgerechnet, damit nur der Niveaufehler zählt, den das Modell nicht schon selbst nachgezogen hat.
-Die Korrektur reicht über Testfenstergrenzen, wie im Betrieb beim Modellwechsel. Hintergrund in
+Die Korrektur reicht über Testfenstergrenzen, wie im Betrieb beim Modellwechsel. Die tägliche
+Prognose rechnet sie genauso aus ihren eigenen alten Ausgaben (ARCHITEKTUR.md 7.11.6). Hintergrund in
 [docs/analysen/abweichungen-2026-12-05-bis-12-23](analysen/abweichungen-2026-12-05-bis-12-23/README.md).
 
 ## 6. Kalibrierung der Quantile im Backtest

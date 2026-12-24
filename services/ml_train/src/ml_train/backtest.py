@@ -403,20 +403,37 @@ def level_corrections(pred: pd.DataFrame, method: str, lc: LevelCorrection) -> p
     d = p[p["lead_day"] == lc.lead_day].assign(day=day).dropna(subset=["actual", "q50"])
     d = d.assign(gk=d["issue_time"].map(gk))
     daily = d.groupby("day").agg(q50=("q50", "mean"), actual=("actual", "mean"), gk=("gk", "first"))
-    days = daily.index.to_numpy()
     out: dict[pd.Timestamp, float] = {}
     for issue, g_now in gk.items():
         t = pd.Timestamp(issue).tz_convert(BERLIN).tz_localize(None).normalize()
-        lo, hi = (
-            days.searchsorted(np.datetime64(t - pd.Timedelta(days=lc.window_days))),
-            days.searchsorted(np.datetime64(t)),
-        )
-        w = daily.iloc[lo:hi].dropna()
-        if len(w) < lc.min_days or not np.isfinite(g_now):
-            continue
-        scaled = w["q50"] * (g_now / w["gk"]) ** lc.gk_exponent
-        out[pd.Timestamp(issue)] = lc.share * float(np.median(scaled - w["actual"]))
+        got = level_shift(daily, t, float(g_now), lc)
+        if got is not None:
+            out[pd.Timestamp(issue)] = got[0]
     return pd.Series(out, dtype=float)
+
+
+def level_shift(
+    daily: pd.DataFrame, day: pd.Timestamp, g_now: float, lc: LevelCorrection
+) -> tuple[float, int] | None:
+    """Verschiebung (EUR/MWh) für eine Ausgabe am Ortstag ``day`` und die Zahl der Tage dahinter.
+
+    ``daily`` je Liefertag (naiver Ortstag als Index): ``q50`` (Tagesmittel der Prognose mit
+    Vorlauf ``lc.lead_day``, ohne Korrektur), ``actual`` und ``gk`` (``gk_niveau`` der Ausgabe,
+    aus der die Prognose stammt). Es zählen die Liefertage ``day - window_days`` bis ``day - 1``.
+    ``None`` bei weniger als ``min_days`` Tagen oder ohne ``g_now``.
+
+    @relation(SWR-MLT-086, SWR-MLT-087, scope=function)
+    """
+    if not np.isfinite(g_now):
+        return None
+    d = daily.sort_index()
+    w = d[(d.index >= day - pd.Timedelta(days=lc.window_days)) & (d.index < day)]
+    w = w[["q50", "actual", "gk"]].dropna()
+    w = w[w["gk"] > 0]
+    if len(w) < lc.min_days:
+        return None
+    scaled = w["q50"] * (g_now / w["gk"]) ** lc.gk_exponent
+    return lc.share * float(np.median(scaled - w["actual"])), len(w)
 
 
 def level_corrected(pred: pd.DataFrame, method: str, lc: LevelCorrection) -> pd.DataFrame:

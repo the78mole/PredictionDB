@@ -790,6 +790,26 @@ RELATIONS:
 - TYPE: Parent
   VALUE: SYSR-PUB-006
 
+[REQUIREMENT]
+UID: SWR-MLT-087
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test, Demonstration
+TITLE: Niveaukorrektur in der täglichen Prognose
+STATEMENT: >>>
+Hat die Champion-Variante in der aktuellen Konfiguration ``level_correction``, muss
+``forecast run`` die Preisquantile wie in SWR-MLT-086 verschieben. Die alten Prognosen mit
+Vorlauf ``lead_day`` muss der Lauf aus den Tagesprognosen in GHCR nehmen, ohne eine dort
+vermerkte Verschiebung, das Ist aus dem Snapshot und ``gk_niveau`` zur jeweiligen Ausgabezeit.
+Zum Ausgabezeitpunkt schon bekannte Preise (versteigerter Folgetag) bleiben unverändert. Die
+Verschiebung, die Zahl der Tage und die Parameter muss das Dokument unter ``level_correction``
+tragen. ``--no-level-correction`` muss die Korrektur abschalten.
+<<<
+QUELLE: ARCHITEKTUR.md 7.11
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
+
 [[/SECTION]]
 
 [[SECTION]]
