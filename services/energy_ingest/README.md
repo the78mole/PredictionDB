@@ -197,8 +197,16 @@ schickt daraus E-Mails:
 - **Format geändert:** sofort.
 - **Abruf scheitert seit 24 h:** letzter erfolgreicher Abruf älter als 24 h.
 - **Reihe veraltet:** jüngster Wert älter als erwartet (Tageswerte 7 Tage, Wochenwerte
-  21 Tage, Monatswerte 75 Tage, Eurostat 150 Tage, Öl der EU und Kohle von Eurostat 240 Tage), etwa weil sich eine Download-Adresse
-  geändert hat.
+  21 Tage, Monatswerte 75 Tage, Eurostat 150 Tage, Öl der EU und Kohle von Eurostat 240 Tage,
+  STEO-Vorläufe 400 Tage, weil lange Vorläufe nur in den ersten Ausgaben eines Jahres
+  vorkommen), etwa weil sich eine Download-Adresse geändert hat.
+- **Ist-Last korrigiert:** eine Quelle hat Ist-Lastwerte, die älter als 12 h waren, um mehr als
+  1 % geändert oder entfernt (Hinweis, keine Störung).
+
+Labels der Alarme sind nur Quelle und Reihe bzw. Datensatz. Weitere Angaben (Alter, Anzahl,
+größte Änderung) stehen als Zahlen in der Beschreibung. Eine wechselnde Textspalte würde zum
+Label und bei jeder Änderung ein neues FIRING samt RESOLVED auslösen. Scheitert eine Abfrage,
+bleibt der letzte Zustand stehen (`execErrState: KeepLast`).
 
 SMTP-Zugang und Empfänger in `.env`: `PDB_SMTP_HOST` (mit Port), `PDB_SMTP_USER`,
 `PDB_SMTP_PASSWORD`, optional `PDB_SMTP_FROM` und `PDB_SMTP_STARTTLS`, dazu `PDB_ALERT_EMAIL`.

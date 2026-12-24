@@ -55,7 +55,7 @@ groups:
               conditions:
                 - evaluator: {type: gt, params: [0]}
         noDataState: OK
-        execErrState: Error
+        execErrState: KeepLast
         for: 0m
         annotations:
           summary: "Format von {{ $labels.source }}/{{ $labels.dataset }} geändert"
@@ -94,7 +94,7 @@ groups:
               conditions:
                 - evaluator: {type: gt, params: [0]}
         noDataState: OK
-        execErrState: Error
+        execErrState: KeepLast
         for: 0m
         annotations:
           summary: "Abruf {{ $labels.source }}/{{ $labels.dataset }} scheitert seit 24 h"
@@ -104,6 +104,9 @@ groups:
 
       # Jüngster Wert einer Reihe älter als erwartet (energy.series_freshness). Reihen, die
       # seit mehr als 180 Tagen darüber liegen, gelten als eingestellt und melden nicht mehr.
+      # Labels nur source und code: Jede weitere Textspalte würde zum Label, und eine neue
+      # Ausprägung erzeugt einen neuen Alarm samt RESOLVED für den alten. Das Alter kommt
+      # deshalb als Zahl aus Abfrage C in die Beschreibung.
       - uid: pdb-series-stale
         title: Datenquelle - Reihe veraltet
         condition: B
@@ -117,8 +120,20 @@ groups:
               rawQuery: true
               editorMode: code
               rawSql: |
-                SELECT source, code, to_char(last_ts, 'YYYY-MM-DD') AS last_value,
-                       1 AS value
+                SELECT source, code, 1 AS value
+                  FROM energy.series_freshness
+                 WHERE enabled AND last_ts < now() - max_age
+                   AND last_ts > now() - max_age - interval '180 days'
+          - refId: C
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: pdb-postgres
+            model:
+              refId: C
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: |
+                SELECT source, code, extract(day FROM now() - last_ts)::int AS value
                   FROM energy.series_freshness
                  WHERE enabled AND last_ts < now() - max_age
                    AND last_ts > now() - max_age - interval '180 days'
@@ -131,12 +146,14 @@ groups:
               conditions:
                 - evaluator: {type: gt, params: [0]}
         noDataState: OK
-        execErrState: Error
+        # Scheitert die Abfrage einmal, bleibt der letzte Zustand stehen. Mit Error verschwanden
+        # alle Instanzen (RESOLVED) und kamen nach for: 1h als FIRING zurück.
+        execErrState: KeepLast
         for: 1h
         annotations:
           summary: "Reihe {{ $labels.source }}/{{ $labels.code }} veraltet"
           description: >-
-            Letzter Wert vom {{ $labels.last_value }}. Bei Weltbank und Oil Bulletin hat sich
+            Letzter Wert vor {{ $values.C.Value }} Tagen. Bei Weltbank und Oil Bulletin hat sich
             vermutlich die Download-Adresse geändert (PDB_ENERGY_WORLDBANK_URL,
             PDB_ENERGY_OIL_BULLETIN_URL).
         labels:
@@ -146,6 +163,10 @@ groups:
       # (energy.value_revision). Nur Änderungen über 1 % an Werten, die beim Abruf schon älter
       # als 12 h waren: Energy-Charts liefert frische Viertelstunden zunächst vorläufig (bis
       # +20 % binnen weniger Stunden), echte Nachbesserungen kommen erst später.
+      # Einziges Label ist source. Früher waren von, bis, max_mw und entfernt Textspalten und
+      # damit Labels; jede weitere Korrektur am selben Tag gab ein neues FIRING und ein RESOLVED
+      # für den alten Stand. Die Zahlen kommen jetzt aus den Abfragen C (größte Änderung in MW)
+      # und D (entfernte Werte) in die Beschreibung, der Zeitraum steht in energy.value_revision.
       - uid: pdb-load-revised
         title: Datenquelle - Ist-Last korrigiert
         condition: B
@@ -170,12 +191,53 @@ groups:
                      AND (r.old_value IS NULL OR r.new_value IS NULL
                           OR abs(r.new_value - r.old_value) > 0.01 * abs(r.old_value))
                 )
-                SELECT source,
-                       to_char(min(ts) AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI') AS von,
-                       to_char(max(ts) AT TIME ZONE 'Europe/Berlin', 'DD.MM.YYYY HH24:MI') AS bis,
-                       coalesce(round(max(abs(new_value - old_value)))::text, '-') AS max_mw,
-                       count(*) FILTER (WHERE new_value IS NULL)::text AS entfernt,
-                       count(*) AS value
+                SELECT source, count(*) AS value
+                  FROM r
+                 GROUP BY source
+          - refId: C
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: pdb-postgres
+            model:
+              refId: C
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: |
+                WITH r AS (
+                  SELECT src.code AS source, r.ts, r.old_value, r.new_value
+                    FROM energy.value_revision r
+                    JOIN energy.series s USING (series_id)
+                    JOIN meta.source src ON src.source_id = s.source_id
+                   WHERE s.code = 'load_actual' AND src.enabled
+                     AND r.revised_at > now() - interval '24 hours'
+                     AND r.ts < r.revised_at - interval '12 hours'
+                     AND (r.old_value IS NULL OR r.new_value IS NULL
+                          OR abs(r.new_value - r.old_value) > 0.01 * abs(r.old_value))
+                )
+                SELECT source, coalesce(round(max(abs(new_value - old_value))), 0) AS value
+                  FROM r
+                 GROUP BY source
+          - refId: D
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: pdb-postgres
+            model:
+              refId: D
+              format: table
+              rawQuery: true
+              editorMode: code
+              rawSql: |
+                WITH r AS (
+                  SELECT src.code AS source, r.ts, r.old_value, r.new_value
+                    FROM energy.value_revision r
+                    JOIN energy.series s USING (series_id)
+                    JOIN meta.source src ON src.source_id = s.source_id
+                   WHERE s.code = 'load_actual' AND src.enabled
+                     AND r.revised_at > now() - interval '24 hours'
+                     AND r.ts < r.revised_at - interval '12 hours'
+                     AND (r.old_value IS NULL OR r.new_value IS NULL
+                          OR abs(r.new_value - r.old_value) > 0.01 * abs(r.old_value))
+                )
+                SELECT source, count(*) FILTER (WHERE new_value IS NULL) AS value
                   FROM r
                  GROUP BY source
           - refId: B
@@ -187,15 +249,14 @@ groups:
               conditions:
                 - evaluator: {type: gt, params: [0]}
         noDataState: OK
-        execErrState: Error
+        execErrState: KeepLast
         for: 0m
         annotations:
           summary: "Ist-Last von {{ $labels.source }} nachträglich korrigiert"
           description: >-
-            {{ $values.A.Value }} Werte zwischen {{ $labels.von }} und
-            {{ $labels.bis }} (Ortszeit) haben sich geändert, davon {{ $labels.entfernt }}
-            entfernt; größte Änderung {{ $labels.max_mw }} MW. Alte und neue Werte stehen in
-            energy.value_revision.
+            In den letzten 24 h haben sich {{ $values.A.Value }} Werte geändert, davon
+            {{ $values.D.Value }} entfernt; größte Änderung {{ $values.C.Value }} MW. Zeitraum,
+            alte und neue Werte stehen in energy.value_revision.
         labels:
           severity: info
 
@@ -232,7 +293,7 @@ groups:
               conditions:
                 - evaluator: {type: gt, params: [90]}
         noDataState: OK
-        execErrState: Error
+        execErrState: KeepLast
         for: 15m
         annotations:
           summary: "Partition {{ $labels.mountpoint }} zu {{ printf \"%.0f\" $values.A.Value }} % belegt"
