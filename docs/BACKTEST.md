@@ -222,6 +222,15 @@ Die Vergleichsverfahren haben nur einen P50, keine Quantile. Sie brauchen kein T
 daher die Messlatte, die jede Variante schlagen muss. Ein Modell, das den Vortagespreis nicht
 schlägt, lohnt den Aufwand nicht.
 
+**Niveaukorrektur.** Trägt eine Variante `level_correction`, gibt der Backtest nach dem
+Zusammensetzen zusätzlich das Verfahren `<Variante>_niveau` aus (`backtest.level_corrected`). Je
+Ausgabe werden alle Preisquantile um `share` mal den Median der Tagesfehler (P50 − Ist) der
+Liefertage im Fenster vor dem Ausgabetag verschoben, aus den Prognosen mit Vorlauf `lead_day`.
+Jede alte Prognose wird vorher mit `(gk_niveau heute / gk_niveau damals)^gk_exponent`
+umgerechnet, damit nur der Niveaufehler zählt, den das Modell nicht schon selbst nachgezogen hat.
+Die Korrektur reicht über Testfenstergrenzen, wie im Betrieb beim Modellwechsel. Hintergrund in
+[docs/analysen/abweichungen-2026-12-05-bis-12-23](analysen/abweichungen-2026-12-05-bis-12-23/README.md).
+
 ## 6. Kalibrierung der Quantile im Backtest
 
 Quantil-Bäume sind auf ihren eigenen Trainingsdaten zu sicher. Ohne Korrektur enthielt das Band

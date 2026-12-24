@@ -22,7 +22,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ml_train.config import CompareWindow, ModelConfig
+from ml_train.calendar import BERLIN
+from ml_train.config import LEVEL_SUFFIX, CompareWindow, LevelCorrection, ModelConfig
 from ml_train.dataset import FeatureBuilder, FeatureFrame, issue_days_between
 from ml_train.jobs import JobLog
 from ml_train.metrics import (
@@ -127,11 +128,19 @@ def make_folds(cfg: ModelConfig, last_issue: date) -> list[Fold]:
 
 
 def _long(
-    method: str, preds: dict[str, pd.DataFrame | np.ndarray], frame: FeatureFrame, fold: int
+    method: str,
+    preds: dict[str, pd.DataFrame | np.ndarray],
+    frame: FeatureFrame,
+    fold: int,
+    keep: Sequence[str] = (),
 ) -> list[pd.DataFrame]:
+    """Prognosen in Langform; ``keep`` übernimmt diese Merkmalsspalten (z. B. ``gk_niveau``)."""
     out = []
     for code, p in preds.items():
         df = frame.meta[["issue_time", "ts", "lead_day"]].copy()
+        for c in keep:
+            if c in frame.X:
+                df[c] = frame.X[c].to_numpy()
         if isinstance(p, pd.DataFrame):
             for c in p.columns:
                 df[c] = p[c].to_numpy()
@@ -369,7 +378,64 @@ def run_backtest(
             if checkpoint:
                 checkpoint.save(fold, name, got, dt)
     pred = pd.concat([p for p in parts if not p.empty], ignore_index=True)
+    extra = [
+        level_corrected(pred, n, lc)
+        for n in names
+        if (lc := cfg.variant(n).level_correction) is not None
+    ]
+    pred = pd.concat([pred, *[e for e in extra if not e.empty]], ignore_index=True)
     return BacktestResult(pred, folds, timings)
+
+
+def level_corrections(pred: pd.DataFrame, method: str, lc: LevelCorrection) -> pd.Series:
+    """Verschiebung (EUR/MWh) je Ausgabezeit aus den eigenen Fehlern der Tage davor.
+
+    Je Ausgabe zählen nur Liefertage vor dem Ausgabetag (Ortszeit), die dann vollständig bekannt
+    sind. Ausgaben mit weniger als ``min_days`` Tagen im Fenster bekommen keinen Eintrag.
+
+    @relation(SWR-MLT-086, scope=function)
+    """
+    p = pred[(pred["method"] == method) & (pred["target"] == lc.target)]
+    if p.empty or "gk_niveau" not in p:
+        return pd.Series(dtype=float)
+    gk = p.groupby("issue_time")["gk_niveau"].first()
+    day = p["ts"].dt.tz_convert(BERLIN).dt.tz_localize(None).dt.normalize()
+    d = p[p["lead_day"] == lc.lead_day].assign(day=day).dropna(subset=["actual", "q50"])
+    d = d.assign(gk=d["issue_time"].map(gk))
+    daily = d.groupby("day").agg(q50=("q50", "mean"), actual=("actual", "mean"), gk=("gk", "first"))
+    days = daily.index.to_numpy()
+    out: dict[pd.Timestamp, float] = {}
+    for issue, g_now in gk.items():
+        t = pd.Timestamp(issue).tz_convert(BERLIN).tz_localize(None).normalize()
+        lo, hi = (
+            days.searchsorted(np.datetime64(t - pd.Timedelta(days=lc.window_days))),
+            days.searchsorted(np.datetime64(t)),
+        )
+        w = daily.iloc[lo:hi].dropna()
+        if len(w) < lc.min_days or not np.isfinite(g_now):
+            continue
+        scaled = w["q50"] * (g_now / w["gk"]) ** lc.gk_exponent
+        out[pd.Timestamp(issue)] = lc.share * float(np.median(scaled - w["actual"]))
+    return pd.Series(out, dtype=float)
+
+
+def level_corrected(pred: pd.DataFrame, method: str, lc: LevelCorrection) -> pd.DataFrame:
+    """Prognosen von ``method`` mit Niveaukorrektur als eigenes Verfahren ``<method>_niveau``.
+
+    Nur das Ziel ``lc.target`` wird verschoben; Ausgaben ohne genug Vortage bleiben unverändert,
+    damit das Verfahren dieselben Zeilen wie die Variante hat.
+
+    @relation(SWR-MLT-086, scope=function)
+    """
+    k = level_corrections(pred, method, lc)
+    p = pred[pred["method"] == method].copy()
+    if p.empty:
+        return p
+    shift = p["issue_time"].map(k).fillna(0.0).where(p["target"] == lc.target, 0.0)
+    for q in [c for c in p.columns if c.startswith("q") and c[1:].isdigit()]:
+        p[q] = p[q] - shift.to_numpy()
+    p["method"] = method + LEVEL_SUFFIX
+    return p
 
 
 def fold_plan(fb: FeatureBuilder, cfg: ModelConfig) -> list[dict[str, str | int]]:
@@ -412,7 +478,8 @@ def _fit_predict(
         te = test.subset(test.X["wx_lead_h"].notna().to_numpy())
     if len(te) == 0:
         return [], 0.0
-    out = _long(name, dict(model.predict(te)), te, fold.no)
+    keep = ("gk_niveau",) if v.level_correction is not None else ()
+    out = _long(name, dict(model.predict(te)), te, fold.no, keep)
     dt = time.monotonic() - t1
     log.info(
         "backtest.fold",

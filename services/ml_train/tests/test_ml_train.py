@@ -1694,3 +1694,95 @@ def test_merit_order_mix_centers_halfway(snap, cfg_v2) -> None:  # type: ignore[
     )[:, 1]
     expected = X[MO_MIX].to_numpy() + raw * X["gk_niveau"].to_numpy()
     assert m.predict(test)["da_price_de_lu"]["q50"].to_numpy() == pytest.approx(expected, rel=1e-6)
+
+
+def _level_preds(days: int, bias: float, gk: list[float] | None = None) -> pd.DataFrame:
+    """Synthetische Preisprognosen: täglich eine Ausgabe 12 UTC, Vorlauf 1 bis 3 Tage."""
+    from ml_train.config import LevelCorrection  # noqa: F401  (Import prüft das Modell)
+
+    rows = []
+    for i in range(days):
+        issue = pd.Timestamp("2026-01-01 12:00", tz="UTC") + pd.Timedelta(days=i)
+        g = gk[i] if gk else 100.0
+        for lead in (1, 2, 3):
+            for h in range(24):
+                ts = issue.normalize() + pd.Timedelta(days=lead, hours=h)
+                rows.append(
+                    {
+                        "issue_time": issue,
+                        "ts": ts,
+                        "lead_day": lead,
+                        "q10": g + bias - 10,
+                        "q50": g + bias,
+                        "q90": g + bias + 10,
+                        "actual": 100.0,
+                        "method": "v",
+                        "target": "da_price_de_lu",
+                        "fold": 0,
+                        "gk_niveau": g,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def test_level_correction_removes_constant_bias() -> None:
+    """@relation(SWR-MLT-086, scope=function)"""
+    from ml_train.backtest import level_corrected, level_corrections
+    from ml_train.config import LevelCorrection
+
+    lc = LevelCorrection(window_days=14, min_days=7, share=0.75, gk_exponent=0.5)
+    p = _level_preds(30, bias=40.0)
+    k = level_corrections(p, "v", lc)
+    # erst ab genug Vortagen mit Vorlauf 2 (Ausgabe i sieht Liefertage bis i-1)
+    assert len(k) > 0 and k.index.min() > p["issue_time"].min()
+    assert np.allclose(k.to_numpy(), 30.0)
+    out = level_corrected(p, "v", lc)
+    assert set(out["method"]) == {"v_niveau"}
+    assert len(out) == len(p)
+    late = out[out["issue_time"] == p["issue_time"].max()]
+    assert np.allclose(late["q50"], 110.0) and np.allclose(late["q90"] - late["q10"], 20.0)
+    early = out[out["issue_time"] == p["issue_time"].min()]
+    assert np.allclose(early["q50"], 140.0)  # ohne Vortage unverändert
+
+
+def test_level_correction_counts_only_level_the_model_has_not_caught_up() -> None:
+    """Fällt ``gk_niveau`` und das Modell zieht nach, darf die Korrektur nicht doppelt abziehen.
+
+    @relation(SWR-MLT-086, scope=function)
+    """
+    from ml_train.backtest import level_corrections
+    from ml_train.config import LevelCorrection
+
+    # Modell folgt gk_niveau voll (P50 = gk); Ist 100. Erst gk 150, ab Tag 26 gk 100.
+    gk = [150.0] * 26 + [100.0] * 4
+    p = _level_preds(30, bias=0.0, gk=gk)
+    p["q50"] = p["gk_niveau"]
+    lc1 = LevelCorrection(share=1.0, gk_exponent=1.0)
+    lc0 = LevelCorrection(share=1.0, gk_exponent=0.0)
+    last = p["issue_time"].max()
+    assert abs(level_corrections(p, "v", lc1)[last]) < 1e-9
+    assert level_corrections(p, "v", lc0)[last] > 40  # einfache Korrektur zöge 50 ab
+
+
+def test_level_correction_needs_grenzkosten() -> None:
+    """@relation(SWR-MLT-086, scope=function)"""
+    from ml_train.config import Variant
+
+    with pytest.raises(ValueError, match="grenzkosten"):
+        Variant(name="x", groups=["calendar"], level_correction={})
+
+
+def test_backtest_keeps_gk_niveau_for_level_correction(snap, cfg_v2) -> None:  # type: ignore[no-untyped-def]
+    """Der Champion trägt ``level_correction``; der Backtest übernimmt dafür ``gk_niveau``.
+
+    @relation(SWR-MLT-086, scope=function)
+    """
+    from ml_train.backtest import _long
+
+    champ = "wetter_frei_gk_skaliert_gefs_momisch_gewichtet"
+    assert cfg_v2.variant(champ).level_correction is not None
+    frame = FeatureBuilder(snap, cfg_v2).build([date(2023, 9, 1)])
+    q = pd.DataFrame({"q50": np.ones(len(frame))})
+    out = _long("v", {"da_price_de_lu": q}, frame, 0, ("gk_niveau",))[0]
+    assert np.allclose(out["gk_niveau"], frame.X["gk_niveau"])
+    assert "gk_niveau" not in _long("v", {"da_price_de_lu": q}, frame, 0)[0]

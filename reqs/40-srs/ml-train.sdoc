@@ -405,6 +405,24 @@ RELATIONS:
   VALUE: SYSR-PR-001
 
 [REQUIREMENT]
+UID: SWR-MLT-086
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Niveaukorrektur des Preises
+STATEMENT: >>>
+Für eine Variante mit ``level_correction`` muss der Backtest zusätzlich das Verfahren
+``<Variante>_niveau`` ausgeben: je Ausgabe alle Preisquantile um ``share`` mal den Median der
+Tagesfehler (P50 minus Ist) der Liefertage im Fenster vor dem Ausgabetag verschoben, aus den
+Prognosen mit Vorlauf ``lead_day``. Jede alte Prognose muss vorher mit
+``(gk_niveau heute / gk_niveau damals)^gk_exponent`` umgerechnet werden. Ausgaben mit weniger als
+``min_days`` Tagen im Fenster bleiben unverändert.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
+
+[REQUIREMENT]
 UID: SWR-MLT-040
 ART: Funktional
 STATUS: Umgesetzt
