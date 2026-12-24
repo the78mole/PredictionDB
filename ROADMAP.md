@@ -23,7 +23,8 @@ Projekt wird in der Freizeit gepflegt. Entscheidungen und Details stehen in
 - **Batteriespeicher und Anlagenbestand:** Wirkung des wachsenden Speicherbestands und der
   Anlagen in den Nachbarländern als Merkmale ins Modell.
 - **Anlagen-API:** Prognosen für einzelne PV-, Wind- und Wasserkraftanlagen (Kapitel 7.6).
-- **Python 3.15**, sobald eccodes/eckit passende Wheels liefern (Issue #84).
+- **Python 3.15:** Alle Laufzeit-Abhängigkeiten liefern Wheels (eccodeslib/eckitlib, numcodecs 0.18);
+  Renovate bietet den Wechsel als eigenen PR an, der von Hand gemergt wird (Issue #84).
 
 ## Später oder offen
 
