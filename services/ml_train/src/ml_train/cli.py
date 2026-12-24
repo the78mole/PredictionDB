@@ -269,6 +269,11 @@ def build_parser() -> argparse.ArgumentParser:
     fr.add_argument("--issue", help="Ausgabezeitpunkt UTC, z. B. 2026-11-21T13 (Vorgabe: jetzt)")
     fr.add_argument("--tag", default="champion", help="Modell-Tag in GHCR")
     fr.add_argument("--weights", default="latest", help="Tag der Cluster-Gewichte")
+    fr.add_argument(
+        "--no-level-correction",
+        action="store_true",
+        help="Niveaukorrektur des Preises abschalten (sonst laut Konfiguration der Variante)",
+    )
     fp = fcc.add_parser("push", help="Tagesprognose aus --dir nach GHCR")
     fp.add_argument("--dir", required=True, type=Path)
     fl = fcc.add_parser("pull", help="jüngste Tagesprognosen aus GHCR holen")
@@ -936,7 +941,10 @@ def cmd_forecast(cfg: ModelConfig, a: argparse.Namespace) -> int:
             password=os.environ.get("WX_EXCHANGE_TOKEN") or None,
         )
         models = model_ghcr.connect(client, read_only=True)
-        doc = fg.run(cfg, models, packages, issue, tag=a.tag, weights=a.weights)
+        history = None if a.no_level_correction else oci
+        doc = fg.run(
+            cfg, models, packages, issue, tag=a.tag, weights=a.weights, history_oci=history
+        )
         fg.write_files(fg.files_of(doc), a.out)
         print(json.dumps({k: doc[k] for k in ("issue_time", "model", "inputs_missing")}, indent=1))
         return 0 if all(t in doc["targets"] for t in fg.REQUIRED) else 1

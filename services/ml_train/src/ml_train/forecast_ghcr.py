@@ -41,7 +41,9 @@ from typing import Any
 import pandas as pd
 
 from energy_ingest.model import SERIES
-from ml_train.config import ENSEMBLE_PREFIX, ModelConfig
+from ml_train.backtest import level_shift
+from ml_train.calendar import BERLIN
+from ml_train.config import ENSEMBLE_PREFIX, LevelCorrection, ModelConfig
 from ml_train.dataset import FeatureBuilder, FeatureFrame
 from ml_train.model_ghcr import REPOSITORY as MODELS
 from ml_train.models import TwoStageModel
@@ -441,13 +443,103 @@ def to_document(
     }
 
 
+def level_correction_of(cfg: ModelConfig, champion: Champion) -> LevelCorrection | None:
+    """Niveaukorrektur der Champion-Variante laut aktueller Konfiguration (nicht dem Paket).
+
+    @relation(SWR-MLT-087, scope=function)
+    """
+    name = champion.model.variant.name
+    return next((v.level_correction for v in cfg.variants if v.name == name), None)
+
+
+def past_daily(
+    docs: dict[str, dict[str, Any]], fb: FeatureBuilder, lc: LevelCorrection
+) -> pd.DataFrame:
+    """Tagesmittel früherer Ausgaben mit Vorlauf ``lc.lead_day`` gegen Ist, je Liefertag.
+
+    ``docs`` sind Tagesprognosen (``JJJJ-MM-TT`` der Ausgabe → Dokument). Die Prognose wird
+    ohne eine dort schon abgezogene Korrektur genommen (``level_correction.shift``), das Ist aus
+    dem Snapshot (nur vollständige Tage), ``gk_niveau`` zur Ausgabezeit des Dokuments.
+
+    @relation(SWR-MLT-087, scope=function)
+    """
+    rows = []
+    issues = []
+    price = fb.energy[lc.target] if lc.target in fb.energy.columns else pd.Series(dtype=float)
+    local = price.dropna()
+    local.index = local.index.tz_convert(BERLIN).tz_localize(None)
+    for tag, doc in sorted(docs.items()):
+        pts = (doc.get("targets") or {}).get(lc.target) or []
+        if not pts:
+            continue
+        day = pd.Timestamp(tag) + pd.Timedelta(days=lc.lead_day)
+        t = pd.DatetimeIndex([pd.Timestamp(p["valid_time"]) for p in pts])
+        t = t.tz_convert(BERLIN).tz_localize(None)
+        p50 = pd.Series([float(p["p50"]) for p in pts], index=t)
+        p50 = p50[p50.index.normalize() == day]
+        ist = local[local.index.normalize() == day]
+        if len(p50) < 23 or len(ist) < 23:
+            continue
+        shift = float((doc.get("level_correction") or {}).get("shift", 0.0) or 0.0)
+        issue = pd.Timestamp(doc["issue_time"])
+        issues.append(issue)
+        rows.append({"day": day, "q50": p50.mean() + shift, "actual": ist.mean(), "issue": issue})
+    if not rows:
+        return pd.DataFrame(columns=["q50", "actual", "gk"])
+    gk = fb.gk_niveau_at(issues)
+    out = pd.DataFrame(rows).set_index("day")
+    out["gk"] = [gk.get(i, float("nan")) for i in out.pop("issue")]
+    return out
+
+
+def apply_level_correction(
+    df: pd.DataFrame, shift: float, known_until: pd.Timestamp, target: str
+) -> pd.DataFrame:
+    """Alle Quantile von ``target`` nach ``known_until`` um ``shift`` senken (bekannte Stunden,
+    etwa der schon versteigerte Folgetag, bleiben unverändert).
+
+    @relation(SWR-MLT-087, scope=function)
+    """
+    if df.empty or shift == 0.0:
+        return df
+    out = df.copy()
+    m = (out["target"] == target) & (pd.to_datetime(out["valid_time"], utc=True) >= known_until)
+    out.loc[m, "value"] = out.loc[m, "value"] - shift
+    return out
+
+
 def forecast(
-    cfg: ModelConfig, champion: Champion, snap: Snapshot, issue: datetime
+    cfg: ModelConfig,
+    champion: Champion,
+    snap: Snapshot,
+    issue: datetime,
+    history: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """@relation(SWR-MLT-084, scope=function)"""
+    """Prognose rechnen; mit ``history`` (frühere Tagesprognosen) und ``level_correction`` der
+    Champion-Variante wird der Preis um die Niveaukorrektur verschoben.
+
+    @relation(SWR-MLT-084, SWR-MLT-087, scope=function)
+    """
     ts = pd.Timestamp(issue)
-    frame = FeatureBuilder(snap, cfg).build_at([ts])
+    fb = FeatureBuilder(snap, cfg)
+    frame = fb.build_at([ts])
     df = predict_model(frame, champion.model, champion.version, ts)
+    lc = level_correction_of(cfg, champion)
+    correction: dict[str, Any] | None = None
+    if lc is not None and history is not None and not df.empty:
+        daily = past_daily(history, fb, lc)
+        g_now = float(fb.gk_niveau_at([ts]).iloc[0])
+        day = ts.tz_convert(BERLIN).tz_localize(None).normalize()
+        got = level_shift(daily, day, g_now, lc)
+        correction = {
+            **lc.model_dump(mode="json"),
+            "gk_niveau": round(g_now, 2) if pd.notna(g_now) else None,
+            "days": 0 if got is None else got[1],
+            "shift": 0.0 if got is None else round(got[0], 3),
+        }
+        if got is not None:
+            df = apply_level_correction(df, got[0], fb.known_until(lc.target, ts), lc.target)
+        log.info("forecast.level_correction", **{k: correction[k] for k in ("days", "shift")})
     doc = to_document(
         df,
         champion,
@@ -458,6 +550,8 @@ def forecast(
         # nur Ziele, die das Modell kennt; sonst stünde ein nie trainiertes Ziel als fehlend da
         targets=[t for t in TARGETS if t in cfg.targets],
     )
+    if correction is not None:
+        doc["level_correction"] = correction
     log.info(
         "forecast.done",
         issue=doc["issue_time"],
@@ -634,6 +728,21 @@ def pull_recent(oci: Any, out: Path, days: int = KEEP_DAYS) -> list[str]:
     return [d["day"] for d in index]
 
 
+def history_docs(oci: Any, issue: datetime, lc: LevelCorrection) -> dict[str, dict[str, Any]]:
+    """Frühere Tagesprognosen, deren Vorlauf ``lc.lead_day`` im Korrekturfenster liegt.
+
+    @relation(SWR-MLT-087, scope=function)
+    """
+    day = pd.Timestamp(issue).tz_convert(BERLIN).date()
+    out = {}
+    for back in range(lc.lead_day + 1, lc.lead_day + lc.window_days + 1):
+        tag = (day - timedelta(days=back)).isoformat()
+        body = _files(oci, tag).get(f"{tag}.json")
+        if body is not None:
+            out[tag] = json.loads(body)
+    return out
+
+
 def run(
     cfg: ModelConfig,
     models_oci: Any,
@@ -643,14 +752,18 @@ def run(
     tag: str = "champion",
     weights: str = "latest",
     cache: Path | None = None,
+    history_oci: Any = None,
 ) -> dict[str, Any]:
-    """Champion holen, Snapshot bauen, rechnen.
+    """Champion holen, Snapshot bauen, rechnen; mit ``history_oci`` (Paket der Tagesprognosen)
+    und ``level_correction`` der Champion-Variante zusätzlich die Niveaukorrektur.
 
-    @relation(SWR-MLT-084, scope=function)
+    @relation(SWR-MLT-084, SWR-MLT-087, scope=function)
     """
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         champion = pull_model(models_oci, cfg, tag, Path(tmp))
         snap = build_snapshot(packages, cfg, champion, issue, weights=weights)
         if champion.model.variant.requires_weather:
             live_weather(snap, packages, cfg, issue, weights=weights, workdir=Path(tmp) / "gfs")
-        return forecast(cfg, champion, snap, issue)
+        lc = level_correction_of(cfg, champion)
+        history = history_docs(history_oci, issue, lc) if history_oci and lc else None
+        return forecast(cfg, champion, snap, issue, history)

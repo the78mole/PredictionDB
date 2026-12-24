@@ -405,6 +405,24 @@ RELATIONS:
   VALUE: SYSR-PR-001
 
 [REQUIREMENT]
+UID: SWR-MLT-086
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test
+TITLE: Niveaukorrektur des Preises
+STATEMENT: >>>
+Für eine Variante mit ``level_correction`` muss der Backtest zusätzlich das Verfahren
+``<Variante>_niveau`` ausgeben: je Ausgabe alle Preisquantile um ``share`` mal den Median der
+Tagesfehler (P50 minus Ist) der Liefertage im Fenster vor dem Ausgabetag verschoben, aus den
+Prognosen mit Vorlauf ``lead_day``. Jede alte Prognose muss vorher mit
+``(gk_niveau heute / gk_niveau damals)^gk_exponent`` umgerechnet werden. Ausgaben mit weniger als
+``min_days`` Tagen im Fenster bleiben unverändert.
+<<<
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
+
+[REQUIREMENT]
 UID: SWR-MLT-040
 ART: Funktional
 STATUS: Umgesetzt
@@ -771,6 +789,26 @@ QUELLE: ARCHITEKTUR.md 7.11
 RELATIONS:
 - TYPE: Parent
   VALUE: SYSR-PUB-006
+
+[REQUIREMENT]
+UID: SWR-MLT-087
+ART: Funktional
+STATUS: Umgesetzt
+NACHWEIS: Test, Demonstration
+TITLE: Niveaukorrektur in der täglichen Prognose
+STATEMENT: >>>
+Hat die Champion-Variante in der aktuellen Konfiguration ``level_correction``, muss
+``forecast run`` die Preisquantile wie in SWR-MLT-086 verschieben. Die alten Prognosen mit
+Vorlauf ``lead_day`` muss der Lauf aus den Tagesprognosen in GHCR nehmen, ohne eine dort
+vermerkte Verschiebung, das Ist aus dem Snapshot und ``gk_niveau`` zur jeweiligen Ausgabezeit.
+Zum Ausgabezeitpunkt schon bekannte Preise (versteigerter Folgetag) bleiben unverändert. Die
+Verschiebung, die Zahl der Tage und die Parameter muss das Dokument unter ``level_correction``
+tragen. ``--no-level-correction`` muss die Korrektur abschalten.
+<<<
+QUELLE: ARCHITEKTUR.md 7.11
+RELATIONS:
+- TYPE: Parent
+  VALUE: SYSR-PR-001
 
 [[/SECTION]]
 

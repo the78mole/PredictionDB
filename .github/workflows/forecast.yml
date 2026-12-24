@@ -33,6 +33,10 @@ on:
         description: Nach GHCR und Pages veröffentlichen
         type: boolean
         default: true
+      level_correction:
+        description: Niveaukorrektur des Preises (laut Konfiguration der Champion-Variante)
+        type: boolean
+        default: true
   # Probelauf ohne Veröffentlichung, wenn sich der Workflow oder die Prognose ändert
   pull_request:
     paths:
@@ -90,11 +94,14 @@ jobs:
         env:
           ISSUE: ${{ inputs.issue }}
           TAG: ${{ inputs.tag || 'champion' }}
+          # leer bei schedule und pull_request: Korrektur an
+          LEVEL: ${{ inputs.level_correction }}
         run: |
           case "$ISSUE" in ''|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]) ;;
             *) echo "issue muss JJJJ-MM-TTThh sein" >&2; exit 2 ;; esac
           args=(--config "$CONFIG" forecast run --out prognose --tag "$TAG")
           [ -n "$ISSUE" ] && args+=(--issue "$ISSUE")
+          [ "$LEVEL" = false ] && args+=(--no-level-correction)
           uv run --no-sync ml-train "${args[@]}"
           echo "done=true" >> "$GITHUB_OUTPUT"
       - name: Zusammenfassung
@@ -113,6 +120,10 @@ jobs:
                   mean = sum(r["p50"] for r in rows) / len(rows)
                   f.write(f"| {t} | {len(rows)} | {rows[0]['valid_time']} |"
                           f" {rows[-1]['valid_time']} | {mean:,.1f} |\n")
+              lc = d.get("level_correction")
+              if lc:
+                  f.write(f"\nNiveaukorrektur Preis: {lc['shift']:+.1f} EUR/MWh abgezogen"
+                          f" (aus {lc['days']} Tagen, gk_niveau {lc['gk_niveau']})\n")
               if d["inputs_missing"]:
                   f.write("\nFehlende Eingänge:\n")
                   for k, v in d["inputs_missing"].items():

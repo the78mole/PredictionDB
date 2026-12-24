@@ -292,6 +292,31 @@ def neighbour_feature(region_code: str, feature: str) -> str:
     return f"{NEIGHBOUR_PREFIX}{zone}_{feature}"
 
 
+class LevelCorrection(BaseModel):
+    """Niveaukorrektur des Preises aus den eigenen Fehlern der letzten Tage (Nachbearbeitung).
+
+    Je Ausgabe wird der Median der Tagesfehler (P50 - Ist) der Liefertage im Fenster vor dem
+    Ausgabetag aus den Prognosen mit Vorlauf ``lead_day`` gebildet. Jede alte Prognose wird
+    vorher auf das ``gk_niveau`` der aktuellen Ausgabe umgerechnet
+    (``P50 · (gk_heute / gk_damals)^gk_exponent``), damit nur der Niveaufehler zählt, den das
+    Modell nicht schon selbst über ``gk_niveau`` nachgezogen hat. ``share`` davon wird von allen
+    Quantilen abgezogen (docs/analysen/abweichungen-2026-12-05-bis-12-23).
+
+    @relation(SWR-MLT-086, scope=class)
+    """
+
+    window_days: int = Field(default=14, ge=3, le=60)
+    min_days: int = Field(default=7, ge=1)
+    share: float = Field(default=0.75, gt=0.0, le=1.0)
+    gk_exponent: float = Field(default=0.5, ge=0.0, le=1.0)
+    lead_day: int = Field(default=2, ge=1)
+    target: str = "da_price_de_lu"
+
+
+#: Namenszusatz der nachbearbeiteten Prognosen einer Variante mit ``level_correction``
+LEVEL_SUFFIX = "_niveau"
+
+
 class Variant(BaseModel):
     """Eine Modellvariante (Feature-Gruppen); jede Variante wird getrennt trainiert."""
 
@@ -316,13 +341,16 @@ class Variant(BaseModel):
     #: Grenzen (GW prognostizierte Residuallast), an denen die Kalibrierung der äußeren
     #: Preisquantile zusätzlich je Klasse verschoben wird; leer = nur je Vorlauftag
     calibrate_residual_gw: list[float] = Field(default_factory=list)
+    #: Niveaukorrektur als Nachbearbeitung; im Backtest zusätzlich als Verfahren
+    #: ``<name>_niveau`` neben der Variante (braucht ``gk_niveau`` aus der Gruppe ``grenzkosten``)
+    level_correction: LevelCorrection | None = None
 
     @model_validator(mode="after")
     def _needs_stage1(self) -> Variant:
         """Merit-Order, Gewichtung und Klassenkalibrierung brauchen die Residuallast aus
         Stufe 1, die Merit-Order-Kurve zusätzlich ``gk_niveau``.
 
-        @relation(SWR-MLT-035, SWR-MLT-036, SWR-MLT-037, scope=function)
+        @relation(SWR-MLT-035, SWR-MLT-036, SWR-MLT-037, SWR-MLT-086, scope=function)
         """
         used = [
             name
@@ -337,6 +365,10 @@ class Variant(BaseModel):
             raise ValueError(f"Variante {self.name!r}: {', '.join(used)} braucht die Gruppe stage1")
         if self.merit_order != "aus" and "grenzkosten" not in self.groups:
             raise ValueError(f"Variante {self.name!r}: merit_order braucht die Gruppe grenzkosten")
+        if self.level_correction is not None and "grenzkosten" not in self.groups:
+            raise ValueError(
+                f"Variante {self.name!r}: level_correction braucht die Gruppe grenzkosten"
+            )
         return self
 
 
