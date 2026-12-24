@@ -33,6 +33,10 @@ fuzz = [
 
 [tool.uv]
 package = false
+# strictdoc 0.33.1 pinnt pypdf==6.*, die Sicherheitslücke GHSA-vxwm-8m4v-3m2w
+# ist erst in pypdf 7.2.0 behoben. Wir nutzen nur den HTML-Export von strictdoc,
+# der pypdf nicht lädt. Entfernen, sobald strictdoc pypdf 7 zulässt.
+override-dependencies = ["pypdf>=7.2.0"]
 
 [tool.uv.workspace]
 members = ["packages/*", "services/*", "predict"]
