@@ -450,7 +450,7 @@ services:
     networks: [backend]
 
   cadvisor:
-    image: ghcr.io/google/cadvisor:v0.61.1
+    image: ghcr.io/google/cadvisor:v0.62.0
     command:
       - --docker_only=true
       - --housekeeping_interval=30s
