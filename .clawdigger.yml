@@ -1,0 +1,61 @@
+# Einstellungen von ClawDigger für dieses Repository, ausgehend von den Vorgaben.
+# Gelesen wird die Datei nur aus dem Zielbranch. Ihre Werte haben Vorrang vor denen der Installation.
+# Eine gelöschte Zeile nimmt wieder den Wert der Installation.
+# Anleitung: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/installation.md#settings-in-a-repository
+
+# false: keine Reviews in diesem Repository.
+enabled: true
+
+# Sprache der Reviews, mit ihrem englischen Namen.
+language: German
+
+# Nur ein Modell, das die Installation erlaubt, sonst startet kein Review.
+#model: claude-sonnet-5-6
+
+# Wie gründlich das Modell nachdenkt: low, medium, high, xhigh oder max. Mehr kostet mehr.
+effort: medium
+
+# Clean-Code-Hinweise blockieren nie. Unerwünschte Prinzipien löschen.
+# Bedeutung: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code.md
+clean_code:
+  enabled: true
+  principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,
+               LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]
+
+# Dateien ohne Review. Eigene ergänzen. Die hier genannten generierten Dateien
+# bleiben ausgenommen, auch wenn sie aus der Liste gelöscht werden.
+ignore:
+  - "**/*.lock"
+  - "**/package-lock.json"
+  - "**/npm-shrinkwrap.json"
+  - "**/pnpm-lock.yaml"
+  - "**/go.sum"
+  - "**/gradle.lockfile"
+  - "**/*.min.js"
+  - "**/*.min.css"
+  - "**/*.map"
+
+# Zusätzliche Regeln. Möglich: kicad, vhdl, embedded, freertos, arduino, automotive
+rules: []
+
+# Wessen automatische Reviews über die Batch API laufen, zum halben Preis, aber Stunden später.
+# Möglich: maintainers, collaborators, outside
+batch: [outside]
+
+# Nach jedem Push den neuen Teil reviewen.
+after_push: true
+
+# true: Pull Requests nach festen Regeln freigeben. Vorher "Approve pull requests" in der Anleitung lesen.
+# Änderungen an not_files gibt nur ein Mensch frei. Die eigene Liste ersetzt diese, also behalten, was bleiben soll.
+approve:
+  enabled: false
+  not_files:
+    - ".github/**"
+    - ".clawdigger.yml"
+    - "**/migrations/**"
+    - "**/*.sql"
+    - "**/*.tf"
+
+# StrictDoc: Muster der UIDs, die ein Elternelement brauchen. Ohne diese Zeile entscheiden die
+# übrigen Anforderungen desselben Dokuments. Eine leere Liste heißt: keine braucht eins.
+#requirements: {need_parent: [SYS-*]}
