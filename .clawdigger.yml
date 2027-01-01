@@ -35,8 +35,8 @@ ignore:
   - "**/*.min.css"
   - "**/*.map"
 
-# Zusätzliche Regeln. Möglich: kicad, vhdl, embedded, freertos, arduino, automotive
-rules: []
+# Zusätzliche Regeln. Möglich: kicad, vhdl, embedded, freertos, arduino, automotive, openssf
+rules: [openssf]
 
 # Wessen automatische Reviews über die Batch API laufen, zum halben Preis, aber Stunden später.
 # Möglich: maintainers, collaborators, outside
