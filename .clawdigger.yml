@@ -1,30 +1,29 @@
-# Settings of ClawDigger for this repository, all with their defaults.
-# Save the file as .clawdigger.yml in your repository, and change or extend what you need.
-# It is only read from the target branch. Its values win over those of the installation.
-# Delete a line to use the value of the installation again.
-# Guide: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/installation.md#settings-in-a-repository
+# Einstellungen von ClawDigger für dieses Repository, ausgehend von den Vorgaben.
+# Gelesen wird die Datei nur aus dem Zielbranch. Ihre Werte haben Vorrang vor denen der Installation.
+# Eine gelöschte Zeile nimmt wieder den Wert der Installation.
+# Anleitung: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/installation.md#settings-in-a-repository
 
-# false: no reviews in this repository.
+# false: keine Reviews in diesem Repository.
 enabled: true
 
-# Language of the reviews, by its English name, such as German.
-language: English
+# Sprache der Reviews, mit ihrem englischen Namen.
+language: German
 
-# Only a model that the installation allows, otherwise no review starts.
+# Nur ein Modell, das die Installation erlaubt, sonst startet kein Review.
 #model: claude-sonnet-5-6
 
-# How thoroughly the model thinks: low, medium, high, xhigh or max. More costs more.
+# Wie gründlich das Modell nachdenkt: low, medium, high, xhigh oder max. Mehr kostet mehr.
 effort: medium
 
-# Clean code remarks never block. Delete the principles that you do not want.
-# What they mean: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code.md
+# Clean-Code-Hinweise blockieren nie. Unerwünschte Prinzipien löschen.
+# Bedeutung: https://github.com/the78mole/ClawDiggerTunnelVision/blob/main/docs/clean-code.md
 clean_code:
   enabled: true
   principles: [DRY, KISS, BOO, FCOI, IOSP, RCA, SLA, SRP, SOC, SCC, ISP, DIP,
                LSP, POLA, IHP, OCP, TDA, LOD, IRD, YAGNI, COMP]
 
-# Files without a review. Add your own. The generated files listed here
-# stay excluded even if you delete them from the list.
+# Dateien ohne Review. Eigene ergänzen. Die hier genannten generierten Dateien
+# bleiben ausgenommen, auch wenn sie aus der Liste gelöscht werden.
 ignore:
   - "**/*.lock"
   - "**/package-lock.json"
@@ -36,18 +35,18 @@ ignore:
   - "**/*.min.css"
   - "**/*.map"
 
-# Additional rules. Possible: kicad, vhdl, embedded, freertos, arduino, automotive
+# Zusätzliche Regeln. Möglich: kicad, vhdl, embedded, freertos, arduino, automotive
 rules: []
 
-# Whose automatic reviews use the Batch API, at half the price but hours later.
-# Possible: maintainers, collaborators, outside
+# Wessen automatische Reviews über die Batch API laufen, zum halben Preis, aber Stunden später.
+# Möglich: maintainers, collaborators, outside
 batch: [outside]
 
-# Review the new part after every push.
+# Nach jedem Push den neuen Teil reviewen.
 after_push: true
 
-# true: approve pull requests by fixed rules. Read "Approve pull requests" in the guide first.
-# Only a person approves changes to not_files. Your list replaces this one, so keep what should stay.
+# true: Pull Requests nach festen Regeln freigeben. Vorher "Approve pull requests" in der Anleitung lesen.
+# Änderungen an not_files gibt nur ein Mensch frei. Die eigene Liste ersetzt diese, also behalten, was bleiben soll.
 approve:
   enabled: false
   not_files:
@@ -57,6 +56,6 @@ approve:
     - "**/*.sql"
     - "**/*.tf"
 
-# StrictDoc: patterns of the UIDs that need a parent. Without this line, the other
-# requirements of the same document decide. An empty list means that none needs one.
+# StrictDoc: Muster der UIDs, die ein Elternelement brauchen. Ohne diese Zeile entscheiden die
+# übrigen Anforderungen desselben Dokuments. Eine leere Liste heißt: keine braucht eins.
 #requirements: {need_parent: [SYS-*]}
