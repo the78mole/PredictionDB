@@ -120,3 +120,25 @@ def test_bronze_roundtrip(tmp_path: Path) -> None:
     assert bronze.manifest(day) == m
     out = bronze.fetch(m, tmp_path / "copy" / "export.zip")
     assert out.read_bytes() == src.read_bytes()
+
+
+def test_download_retries_connection_reset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zurückgesetzte Verbindungen vor den Headern werden wiederholt.
+
+    @relation(SWR-MAI-011, scope=function)
+    """
+    monkeypatch.setattr(Downloader.download.retry, "sleep", lambda _s: None)
+    calls = 0
+
+    def handle(r: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls < 6:
+            raise httpx.ReadError("[Errno 104] Connection reset by peer", request=r)
+        return httpx.Response(200, content=b"PK-export")
+
+    d = Downloader(_client(httpx.MockTransport(handle)), PAGE, TEMPLATE)
+    assert (
+        d.download("https://download.test/x.zip", tmp_path / "x.zip").read_bytes() == b"PK-export"
+    )
+    assert calls == 6

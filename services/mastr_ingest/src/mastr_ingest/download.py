@@ -23,7 +23,13 @@ from typing import Any
 import httpx
 import obstore
 from obstore.store import ObjectStore
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import (
+    RetryCallState,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 from predictiondb_core.log import get_logger
 
@@ -151,6 +157,25 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+# Der Downloadserver setzt Verbindungen zeitweise schon vor den Antwort-Headern zurück
+# (``Connection reset by peer``), teils über Minuten, während die Datendownload-Seite
+# antwortet. Der Export liegt nur an seinem Tag vor, darum lange und geduldig wiederholen.
+# Begrenzt wird nur die Zahl der Versuche (Pausen zusammen gut 27 min), keine Gesamtdauer:
+# Die Übertragung der gut 3 GB dauert im Runner rund eine Stunde und soll nach einem Abbruch
+# per Range fortgesetzt werden.
+DOWNLOAD_ATTEMPTS = 10
+
+
+def _log_retry(state: RetryCallState) -> None:
+    exc = state.outcome.exception() if state.outcome else None
+    log.warning(
+        "mastr.download.retry",
+        attempt=state.attempt_number,
+        wait_s=round(state.upcoming_sleep),
+        error=f"{type(exc).__name__}: {exc}",
+    )
+
+
 class Downloader:
     def __init__(self, client: httpx.Client, page_url: str, template: str) -> None:
         self.client = client
@@ -181,8 +206,9 @@ class Downloader:
 
     @retry(
         retry=retry_if_exception_type((httpx.TransportError, httpx.RemoteProtocolError)),
-        stop=stop_after_attempt(4),
-        wait=wait_exponential(min=5, max=120),
+        stop=stop_after_attempt(DOWNLOAD_ATTEMPTS),
+        wait=wait_exponential(multiplier=15, min=15, max=300),
+        before_sleep=_log_retry,
         reraise=True,
     )
     def download(self, url: str, path: Path) -> Path:

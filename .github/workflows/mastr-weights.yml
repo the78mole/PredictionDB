@@ -13,7 +13,11 @@ name: MaStR-Gewichte
 # Export selbst.
 on:
   schedule:
+    # Zweiter Lauf am Nachmittag: scheitert der Download morgens, holt er den Export desselben
+    # Tages nach (der Export liegt nur an seinem Tag vor). Ist das Artefakt schon aktuell,
+    # endet er nach der Prüfung im ersten Job.
     - cron: "23 5 * * *"
+    - cron: "23 14 * * *"
   workflow_dispatch:
     inputs:
       date:
