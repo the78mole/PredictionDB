@@ -28,7 +28,6 @@ from tenacity import (
     retry,
     retry_if_exception_type,
     stop_after_attempt,
-    stop_after_delay,
     wait_exponential,
 )
 
@@ -161,8 +160,10 @@ def sha256_file(path: Path) -> str:
 # Der Downloadserver setzt Verbindungen zeitweise schon vor den Antwort-Headern zurück
 # (``Connection reset by peer``), teils über Minuten, während die Datendownload-Seite
 # antwortet. Der Export liegt nur an seinem Tag vor, darum lange und geduldig wiederholen.
+# Begrenzt wird nur die Zahl der Versuche (Pausen zusammen gut 27 min), keine Gesamtdauer:
+# Die Übertragung der gut 3 GB dauert im Runner rund eine Stunde und soll nach einem Abbruch
+# per Range fortgesetzt werden.
 DOWNLOAD_ATTEMPTS = 10
-DOWNLOAD_MAX_DELAY_S = 45 * 60
 
 
 def _log_retry(state: RetryCallState) -> None:
@@ -205,7 +206,7 @@ class Downloader:
 
     @retry(
         retry=retry_if_exception_type((httpx.TransportError, httpx.RemoteProtocolError)),
-        stop=stop_after_attempt(DOWNLOAD_ATTEMPTS) | stop_after_delay(DOWNLOAD_MAX_DELAY_S),
+        stop=stop_after_attempt(DOWNLOAD_ATTEMPTS),
         wait=wait_exponential(multiplier=15, min=15, max=300),
         before_sleep=_log_retry,
         reraise=True,
